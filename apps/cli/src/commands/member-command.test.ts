@@ -33,7 +33,7 @@ function memberPagesRoute(total = 3) {
     const page = Number(url.searchParams.get('page') ?? 1);
     const limit = Number(url.searchParams.get('limit') ?? 20);
     const start = (page - 1) * limit;
-    const data = Array.from({ length: Math.min(limit, total - start) }, (_, i) =>
+    const data = Array.from({ length: Math.max(0, Math.min(limit, total - start)) }, (_, i) =>
       memberRow(start + i + 1),
     );
     return json({ data, total, page, limit, totalPages: Math.ceil(total / limit) });
@@ -117,6 +117,20 @@ describe('member export', () => {
     }
   });
 
+  it('rejects an invalid --limit or --page before any member request', async () => {
+    for (const args of [
+      ['--limit', '0'],
+      ['--limit', '101'],
+      ['--page', '1.5'],
+    ]) {
+      const result = await runCli(['member', 'list', ...args], {
+        routes: baseRoutes({ 'GET /admin/members': memberPagesRoute(3) }),
+      });
+      expect(result.exitCode).toBe(64);
+      expect(result.requests.some((r) => r.path === '/admin/members')).toBe(false);
+    }
+  });
+
   it('sends --search and --joined-after, and resolves a role name to its ID', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'mcid-export-'));
     const target = join(dir, 'members.csv');
@@ -152,5 +166,68 @@ describe('member export', () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('member list raw output and cross-server paging', () => {
+  it('emits raw paginated member records and warns about further pages', async () => {
+    const result = await runCli(['member', 'list', '--limit', '2', '--json'], {
+      routes: baseRoutes({ 'GET /admin/members': memberPagesRoute(3) }),
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual([memberRow(1), memberRow(2)]);
+    expect(result.stderr).toContain('--page 2');
+  });
+
+  it('honors filters and the selected page for cross-server lists', async () => {
+    const result = await runCli(
+      [
+        'member',
+        'list',
+        '--cross-server',
+        '--search',
+        'member',
+        '--joined-after',
+        '2026-01-01',
+        '--limit',
+        '2',
+        '--page',
+        '2',
+        '--json',
+      ],
+      { routes: baseRoutes({ 'GET /admin/members/cross-server': memberPagesRoute(5) }) },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual([memberRow(3), memberRow(4)]);
+    const request = result.requests.find((r) => r.path === '/admin/members/cross-server');
+    expect(request?.query).toMatchObject({
+      page: '2',
+      limit: '2',
+      search: 'member',
+      joinedAfter: '2026-01-01',
+    });
+  });
+
+  it('fetches every cross-server page with --all', async () => {
+    const result = await runCli(
+      ['member', 'list', '--cross-server', '--all', '--limit', '2', '--json'],
+      {
+        routes: baseRoutes({ 'GET /admin/members/cross-server': memberPagesRoute(5) }),
+      },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.stdout)).toHaveLength(5);
+    expect(result.requests.filter((r) => r.path === '/admin/members/cross-server')).toHaveLength(3);
+  });
+
+  it('rejects invalid paging on cross-server lists without a request', async () => {
+    const result = await runCli(['member', 'list', '--cross-server', '--page', '0'], {
+      routes: baseRoutes({ 'GET /admin/members/cross-server': memberPagesRoute(3) }),
+    });
+    expect(result.exitCode).toBe(64);
+    expect(result.requests).toHaveLength(0);
   });
 });
