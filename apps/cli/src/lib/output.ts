@@ -226,17 +226,17 @@ export function printQuiet(ids: string[]): void {
   }
 }
 
-export function printJson(data: unknown, reveal = false): void {
+export function printJson(data: unknown, reveal = false, keepKeys: readonly string[] = []): void {
   if (!reveal && data && typeof data === 'object') {
     const clone = JSON.parse(JSON.stringify(data));
-    maskSecrets(clone);
+    maskSecrets(clone, new Set(keepKeys.map((key) => key.toLowerCase())));
     process.stdout.write(JSON.stringify(clone, null, 2) + '\n');
   } else {
     process.stdout.write(JSON.stringify(data, null, 2) + '\n');
   }
 }
 
-function maskSecrets(obj: unknown): void {
+function maskSecrets(obj: unknown, keep: ReadonlySet<string> = new Set()): void {
   if (!obj || typeof obj !== 'object') return;
   if (Array.isArray(obj)) {
     for (const item of obj) maskSecrets(item);
@@ -244,6 +244,7 @@ function maskSecrets(obj: unknown): void {
   }
   const rec = obj as Record<string, unknown>;
   for (const [k, v] of Object.entries(rec)) {
+    if (keep.has(k.toLowerCase())) continue;
     if (
       k.toLowerCase().includes('secret') ||
       k.toLowerCase().includes('token') ||
@@ -255,6 +256,7 @@ function maskSecrets(obj: unknown): void {
         rec[k] = `${v.slice(0, 4)}...[REDACTED]`;
       }
     } else if (typeof v === 'object' && v !== null) {
+      // The keep-list only applies to top-level fields; nested credentials stay masked.
       maskSecrets(v);
     }
   }

@@ -177,6 +177,49 @@ describe('project create', () => {
     expect(result.stdout).not.toContain('[REDACTED]');
   });
 
+  it('masks other secret-like fields while revealing the one-time key in JSON', async () => {
+    const result = await runCli(['project', 'create', '--name', 'Portal', '--json', '--reveal'], {
+      routes: baseRoutes({
+        'POST /admin/projects': () =>
+          json(
+            {
+              apiKey: 'mcid_live_onceonlykey123',
+              project: { ...projectRecord, webhookSecret: 'super-secret-value' },
+            },
+            201,
+          ),
+      }),
+    });
+
+    expect(result.exitCode).toBe(0);
+    const output = JSON.parse(result.stdout) as {
+      apiKey: string;
+      project: { webhookSecret: string };
+    };
+    expect(output.apiKey).toBe('mcid_live_onceonlykey123');
+    expect(output.project.webhookSecret).toContain('[REDACTED]');
+    expect(result.stdout).not.toContain('super-secret-value');
+  });
+
+  it('writes replacement-pattern characters in an API key literally', async () => {
+    const tmp = await mkdtemp(join(tmpdir(), 'mcid-create-dollar-'));
+    const target = join(tmp, '.env');
+    await writeFile(target, 'KEEP=1\nMCID_API_KEY=old\nOTHER=2\n', { mode: 0o600 });
+    const apiKey = 'mcid_live_$&$`$\\key';
+
+    const result = await runCli(
+      ['project', 'create', '--name', 'Portal', '--env-out', target, '--force'],
+      {
+        routes: baseRoutes({
+          'POST /admin/projects': () => json({ apiKey, project: projectRecord }, 201),
+        }),
+      },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(await readFile(target, 'utf8')).toBe(`KEEP=1\nMCID_API_KEY=${apiKey}\nOTHER=2\n`);
+  });
+
   it('writes --env-out with JSON and retains the one-time key in output', async () => {
     const tmp = await mkdtemp(join(tmpdir(), 'mcid-json-create-'));
     const target = join(tmp, '.env');

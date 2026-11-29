@@ -395,8 +395,10 @@ export function registerProjectCommand(program: Command): void {
           }
 
           if (options.json) {
-            // Output the one-time key even when later setup or file writing fails.
-            printJson(res, true);
+            // Reveal only the one-time key; other secret-like fields in the
+            // project payload stay masked. The key must be printed even when
+            // later setup or file writing fails.
+            printJson(res, false, ['apiKey']);
           } else {
             printSuccess(
               `Project "${colors.bold(project.name)}" created (id: ${project.id})`,
@@ -440,7 +442,9 @@ export function registerProjectCommand(program: Command): void {
             const existing = envDestination.content;
             const hasApiKey = /^\s*MCID_API_KEY\s*=/m.test(existing);
             const newContent = hasApiKey
-              ? `${existing.replace(/^\s*MCID_API_KEY\s*=.*$/m, `MCID_API_KEY=${res.apiKey}`).trimEnd()}\n`
+              ? `${existing
+                  .replace(/^\s*MCID_API_KEY\s*=.*$/m, () => `MCID_API_KEY=${res.apiKey}`)
+                  .trimEnd()}\n`
               : existing
                 ? `${existing.trimEnd()}\n\n${envBlock}\n`
                 : `${envBlock}\n`;

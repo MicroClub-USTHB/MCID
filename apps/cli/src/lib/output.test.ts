@@ -89,6 +89,15 @@ describe('writeExportFile', () => {
     }
   });
 
+  it.skipIf(process.platform === 'win32')(
+    'refuses a character-device destination even with --force',
+    async () => {
+      await expect(writeExportFile('/dev/null', 'secret', true)).rejects.toMatchObject({
+        message: expect.stringContaining('regular file'),
+      });
+    },
+  );
+
   it('overwrites an existing report when --force is passed', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'mcid-export-'));
     try {
