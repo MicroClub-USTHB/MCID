@@ -12,6 +12,8 @@ const originalTty = process.stdin.isTTY;
 
 function setTty(value: boolean | undefined): void {
   Object.defineProperty(process.stdin, 'isTTY', { value, configurable: true });
+  // CI sets CI=true in Actions; the interactive tests need it cleared.
+  vi.stubEnv('CI', value ? '' : undefined);
 }
 
 function fakeDeps() {
