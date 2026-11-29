@@ -28,6 +28,21 @@ export MCID_API_KEY=pk_xxxxxxxx.your-secret-here
 export MCID_SERVER_ID=900000000000000001
 ```
 
+## Check that sign-in works
+
+Before you write any code, test the project's sign-in from the terminal with [`mcid-cli dev sso`](/docs/cli/dev#test-the-sign-in-flow). It reads the key from `MCID_API_KEY`, opens the login in your browser and prints the member it gets back.
+
+```bash
+npm install -g mcid-cli
+mcid-cli login --profile prod --base-url https://mcid.microclub.info
+mcid-cli dev sso --project <project-id>
+```
+
+<Callout type="note">
+  `dev sso` reads the project with your admin session, so your account needs read access on
+  projects. If it fails with a 403, ask a system admin for that access.
+</Callout>
+
 ## Make your first call
 
 List two members of your server. The call needs the `read_members` scope and the `READ` operation on that server, which an admin grants.
@@ -120,4 +135,4 @@ A 403 that says `Insufficient scope: 'read_members' is required` means the proje
 - To receive forms or events from your project, read [Inbound webhooks: overview](/docs/integrate/inbound-webhooks/overview).
 - For every endpoint, see the [Project API reference](/docs/api-reference/project/overview).
 
-Source: `apps/api/src/common/guards/api-key.guard.ts`, `apps/api/src/common/utils/auth.util.ts`, `apps/api/src/modules/members/member.controller.ts`.
+Source: `apps/api/src/common/guards/api-key.guard.ts`, `apps/api/src/common/utils/auth.util.ts`, `apps/api/src/modules/members/member.controller.ts`, `apps/cli/src/commands/dev.ts`.
