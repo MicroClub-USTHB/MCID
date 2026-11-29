@@ -63,6 +63,35 @@ describe('missing required arguments in a non-interactive terminal', () => {
     expect(result.stderr).toContain('--name <name>');
     expect(result.requests).toEqual([]);
   });
+
+  it('webhook create --roles stays required before any request', async () => {
+    const result = await runCli([
+      'webhook',
+      'create',
+      'schema.json',
+      '--name',
+      'w',
+      '--project',
+      'p',
+    ]);
+    expect(result.exitCode).toBe(64);
+    expect(result.stderr).toContain('--roles');
+    expect(result.requests).toEqual([]);
+  });
+
+  it('webhook settings set --reader-role stays required before any request', async () => {
+    const result = await runCli(['webhook', 'settings', 'set']);
+    expect(result.exitCode).toBe(64);
+    expect(result.stderr).toContain('--reader-role');
+    expect(result.requests).toEqual([]);
+  });
+
+  it('project access grant --scope stays required before any request', async () => {
+    const result = await runCli(['project', 'access', 'grant', 'p', 's']);
+    expect(result.exitCode).toBe(64);
+    expect(result.stderr).toContain('--scope');
+    expect(result.requests).toEqual([]);
+  });
 });
 
 describe('config show --json', () => {

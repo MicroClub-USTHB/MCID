@@ -24,6 +24,12 @@ const NEVER_PROMPT = new Set([
   'profile',
   'apikey',
   'api-key',
+  // Permission/grant and role-delta lists are machine values, not resources
+  // worth picking interactively. Keep them Commander-required.
+  'roles',
+  'roleids',
+  'reader-role',
+  'scope',
 ]);
 
 /** Only non-default kinds need listing; everything else is free text. */
@@ -75,12 +81,34 @@ async function choicesFor(kind: Kind, command: Command): Promise<SelectChoice[]>
   if (kind === 'role') {
     // Honour --server so the picker lists roles of the requested guild.
     const server = await resolveServer(client, opts.server);
-    const rows = await client.get<{ id: string; name: string }[]>(
-      `/admin/stats/roles?serverId=${encodeURIComponent(server.id)}`,
-    );
-    return rows.map((row) => ({ name: row.name, value: row.id }));
+    // The stats endpoint wraps its rows in `{ roles: [...] }` and uses
+    // `roleId`/`roleName` (older deployments use `id`/`name`). Match the
+    // normalization done in resolver.ts so the picker gets usable choices.
+    const response = await client.get<
+      | { id: string; name: string }[]
+      | { roles?: { roleId?: string; roleName?: string; id?: string; name?: string }[] }
+    >(`/admin/stats/roles?serverId=${encodeURIComponent(server.id)}`, { resource: 'role' });
+    const rawRoles = Array.isArray(response) ? response : (response.roles ?? []);
+    return rawRoles
+      .map((role) => {
+        const r = role as { roleId?: string; roleName?: string; id?: string; name?: string };
+        return {
+          name: String(r.roleName ?? r.name ?? ''),
+          value: String(r.roleId ?? r.id ?? ''),
+        };
+      })
+      .filter((choice) => choice.name.length > 0 && choice.value.length > 0);
   }
   return [];
+}
+
+/** Full command path for errors raised in the preAction hook (e.g. "role get"). */
+function commandPath(command: Command): string {
+  const parts: string[] = [];
+  for (let current: Command | null = command; current?.parent; current = current.parent) {
+    parts.unshift(current.name());
+  }
+  return parts.join(' ') || command.name();
 }
 
 /**
@@ -157,7 +185,7 @@ export function enablePromptableArgs(program: Command): void {
       }
     } catch (err) {
       // The hook runs outside each action's own try/catch, so map errors here.
-      exitWithError(actionCommand.name(), err);
+      exitWithError(commandPath(actionCommand), err);
     }
   });
 }

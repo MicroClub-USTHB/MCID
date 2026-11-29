@@ -255,13 +255,18 @@ export interface PromptIfMissingOptions<T = string> {
   deps?: PromptIfMissingDeps;
 }
 
+/** Interactive only when stdin is a TTY and CI is not set (as in index.ts). */
+function isInteractive(): boolean {
+  return Boolean(process.stdin.isTTY) && !process.env.CI;
+}
+
 /** Fill in an omitted required argument on a TTY; fail fast with a usage error otherwise. */
 export async function promptIfMissing<T = string>(
   options: PromptIfMissingOptions<T>,
 ): Promise<string | T> {
   if (options.value !== undefined && options.value.trim() !== '') return options.value;
 
-  if (!process.stdin.isTTY) {
+  if (!isInteractive()) {
     throw new CliError(
       `Missing required argument ${options.flag}; pass it explicitly in a non-interactive terminal`,
       ExitCode.Usage,

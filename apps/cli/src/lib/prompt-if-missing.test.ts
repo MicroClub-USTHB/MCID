@@ -61,6 +61,29 @@ describe('promptIfMissing', () => {
     expect(select).not.toHaveBeenCalled();
   });
 
+  it('treats CI as non-interactive even when stdin is a TTY', async () => {
+    setTty(true);
+    vi.stubEnv('CI', '1');
+    const { input, select, deps } = fakeDeps();
+    let thrown: unknown;
+    try {
+      await promptIfMissing({
+        value: undefined,
+        flag: '--project <project>',
+        message: 'Project',
+        choices: async () => [{ name: 'Portal', value: 'p1' }],
+        deps,
+      });
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(CliError);
+    expect((thrown as CliError).exitCode).toBe(ExitCode.Usage);
+    expect((thrown as CliError).message).toContain('--project <project>');
+    expect(select).not.toHaveBeenCalled();
+    expect(input).not.toHaveBeenCalled();
+  });
+
   it('asks for free text on a TTY', async () => {
     setTty(true);
     const { input, select, deps } = fakeDeps();
