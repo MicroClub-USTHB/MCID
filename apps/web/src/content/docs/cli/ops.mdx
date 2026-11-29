@@ -63,6 +63,6 @@ mcid-cli discord-webhook get 1a2b3c
 mcid-cli discord-webhook delete 1a2b3c
 ```
 
-Source: `apps/cli/src/commands/ops.ts`.
-
 > File-safety limits: the hard-link and mode checks are best-effort with a TOCTOU window. Concurrent writers are not locked out, and a write failure after truncation can leave a partial file. Windows ACLs are not checked.
+
+Source: `apps/cli/src/commands/ops.ts`.
