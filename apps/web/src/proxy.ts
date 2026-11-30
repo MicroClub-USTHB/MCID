@@ -23,6 +23,7 @@ export function proxy(request: NextRequest) {
     pathname === '/docs' ||
     pathname.startsWith('/docs/') ||
     pathname === '/sitemap.xml' ||
+    pathname === '/robots.txt' ||
     pathname === '/manifest.webmanifest';
 
   if (isPublicRoute) {
