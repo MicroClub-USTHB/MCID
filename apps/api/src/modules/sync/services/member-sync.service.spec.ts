@@ -6,6 +6,7 @@ import { PermissionCacheService } from '../../permissions/permission-cache.servi
 import { ServersRepository } from '../../servers/servers.repository';
 import { AdminAccessService } from '../../admin-access/admin-access.service';
 import { AuditService } from '../../audit/audit.service';
+import { SessionRevocationService } from '../../auth/services/session-revocation.service';
 
 const mockMemberRepo = {
   upsertMember: jest.fn(),
@@ -37,6 +38,11 @@ const mockAdminAccess = {
 };
 
 const mockAudit = { logAction: jest.fn() };
+
+const mockSessionRevocation = {
+  revokeOnMemberLeft: jest.fn(),
+  revokeOnRoleLoss: jest.fn(),
+};
 
 const rootGuild: any = {
   id: 'guild-1',
@@ -91,6 +97,10 @@ describe('MemberSyncService', () => {
         { provide: ServersRepository, useValue: mockServersRepo },
         { provide: AdminAccessService, useValue: mockAdminAccess },
         { provide: AuditService, useValue: mockAudit },
+        {
+          provide: SessionRevocationService,
+          useValue: mockSessionRevocation,
+        },
       ],
     }).compile();
     service = module.get(MemberSyncService);

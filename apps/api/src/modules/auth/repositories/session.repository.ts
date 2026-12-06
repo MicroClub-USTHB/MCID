@@ -203,6 +203,46 @@ export class SessionRepository {
       .where(eq(schema.sessions.memberId, memberId));
   }
 
+  /** Revoke every session a member holds against one Discord server. */
+  async deleteByMemberAndServer(
+    memberId: string,
+    serverId: string,
+    tx: DrizzleDB = this.db,
+  ): Promise<number> {
+    const deleted = await tx
+      .delete(schema.sessions)
+      .where(
+        and(
+          eq(schema.sessions.memberId, memberId),
+          eq(schema.sessions.serverId, serverId),
+        ),
+      )
+      .returning({ id: schema.sessions.id });
+
+    return deleted.length;
+  }
+
+  /** Revoke a member's sessions for one project on one server. */
+  async deleteByMemberProjectServer(
+    memberId: string,
+    projectId: string,
+    serverId: string,
+    tx: DrizzleDB = this.db,
+  ): Promise<number> {
+    const deleted = await tx
+      .delete(schema.sessions)
+      .where(
+        and(
+          eq(schema.sessions.memberId, memberId),
+          eq(schema.sessions.projectId, projectId),
+          eq(schema.sessions.serverId, serverId),
+        ),
+      )
+      .returning({ id: schema.sessions.id });
+
+    return deleted.length;
+  }
+
   async deleteAllForMember(
     projectId: string,
     memberId: string,
