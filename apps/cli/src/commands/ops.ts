@@ -298,20 +298,25 @@ export function registerOpsCommand(program: Command): void {
           };
 
           const fetchRaw = async () => client.get(`/admin/audit/logs?${buildParams().toString()}`);
+          const matchesResource = (entityType: unknown) =>
+            !options.resource ||
+            String(entityType ?? '').toLowerCase() === options.resource.toLowerCase();
           const fetchLogs = async () => {
             const rows = normalizeAuditLogs(await fetchRaw());
-            return options.resource
-              ? rows.filter(
-                  (row) => row.entityType.toLowerCase() === options.resource!.toLowerCase(),
-                )
-              : rows;
+            return rows.filter((row) => matchesResource(row.entityType));
           };
 
           const allLogs = await fetchLogs();
           const logs = pageRows(allLogs, options);
 
           if (format === 'json' && !options.follow) {
-            printJson(pageRows(unwrapArray(await fetchRaw(), ['logs']), options));
+            const rawLogs = unwrapArray<Record<string, unknown>>(await fetchRaw(), ['logs']);
+            printJson(
+              pageRows(
+                rawLogs.filter((row) => matchesResource(row['entityType'])),
+                options,
+              ),
+            );
             return;
           }
           if (format === 'quiet' && !options.follow) {
