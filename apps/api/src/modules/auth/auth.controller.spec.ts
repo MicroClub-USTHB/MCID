@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Test, TestingModule } from '@nestjs/testing';
 import { UnauthorizedException } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
@@ -50,6 +51,14 @@ const mockSessionLifecycleService = {
   listActiveSessions: jest.fn(),
   revokeSession: jest.fn(),
 };
+
+// What the browser that started a login holds for that login's Discord state.
+const browserFor = (state: string) => ({
+  headers: {},
+  cookies: {
+    mcid_login_state: createHash('sha256').update(state).digest('hex'),
+  },
+});
 
 const mockRes = () => ({
   redirect: jest.fn(),
@@ -382,11 +391,11 @@ describe('AuthController', () => {
     mockAuthService.handleDiscordCallback.mockResolvedValue({
       url: 'http://localhost/callback?code=abc123&state=csrf',
     });
-    const res = { redirect: jest.fn() };
+    const res = mockRes();
     await controller.discordCallback(
       'code123',
       'state456',
-      { headers: {} } as any,
+      browserFor('state456') as any,
       res as any,
     );
     expect(res.redirect).toHaveBeenCalledWith(
@@ -398,11 +407,11 @@ describe('AuthController', () => {
     mockAuthService.handleDiscordCallback.mockResolvedValue({
       url: 'http://localhost/callback?error=invalid_state',
     });
-    const res = { redirect: jest.fn() };
+    const res = mockRes();
     await controller.discordCallback(
       'code123',
       'bad-state',
-      { headers: {} } as any,
+      browserFor('bad-state') as any,
       res as any,
     );
     expect(res.redirect).toHaveBeenCalledWith(
@@ -420,7 +429,7 @@ describe('AuthController', () => {
     await controller.discordCallback(
       'code123',
       'admin-state',
-      { headers: {} } as any,
+      browserFor('admin-state') as any,
       res as any,
     );
 
@@ -436,6 +445,136 @@ describe('AuthController', () => {
       expect.objectContaining({ httpOnly: true, sameSite: 'lax' }),
     );
     expect(res.redirect).toHaveBeenCalledWith('development');
+  });
+
+  // ── the Discord login is bound to the browser that started it ──────
+
+  describe('login state cookie', () => {
+    const expectStateCookie = (
+      res: ReturnType<typeof mockRes>,
+      state: string,
+    ) =>
+      expect(res.cookie).toHaveBeenCalledWith(
+        'mcid_login_state',
+        createHash('sha256').update(state).digest('hex'),
+        expect.objectContaining({
+          httpOnly: true,
+          sameSite: 'lax',
+          path: '/api/auth',
+        }),
+      );
+
+    it('startDiscordAuth gives the browser a cookie for the login state', async () => {
+      mockAuthService.consumeAuthRequest.mockResolvedValue({
+        clientId: 'p1',
+        serverId: 's1',
+        redirectUri: 'http://localhost/callback',
+        state: 'client-state',
+      });
+      mockAuthService.buildDiscordLoginUrl.mockResolvedValue({
+        url: 'https://discord.com/oauth2/authorize?state=discord-state',
+      });
+      const res = mockRes();
+
+      await controller.startDiscordAuth(
+        { cookies: { mcid_auth_req: 'req-1' } } as any,
+        res as any,
+      );
+
+      expectStateCookie(res, 'discord-state');
+    });
+
+    it('adminDiscordLogin gives a redirected browser the cookie', async () => {
+      mockAdminAuthService.buildAdminDiscordLoginUrl.mockResolvedValue({
+        url: 'https://discord.com/oauth2/authorize?state=admin-state',
+      });
+      const res = mockRes();
+
+      await controller.adminDiscordLogin(
+        {} as any,
+        { headers: { accept: 'text/html' } } as any,
+        res as any,
+      );
+
+      expectStateCookie(res, 'admin-state');
+      expect(res.redirect).toHaveBeenCalled();
+    });
+
+    it('discordCallback refuses a project login from another browser', async () => {
+      const res = mockRes();
+
+      await controller.discordCallback(
+        'code123',
+        'state456',
+        browserFor('someone-elses-state') as any,
+        res as any,
+      );
+
+      expect(mockAuthService.handleDiscordCallback).not.toHaveBeenCalled();
+      expect(mockSsoService.issueSession).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.redirect).not.toHaveBeenCalled();
+    });
+
+    it.each(['adminDiscordCallback', 'discordCallback'] as const)(
+      '%s refuses an admin login from a browser without the cookie',
+      async (handler) => {
+        mockAdminAuthService.hasValidAdminState.mockResolvedValue(true);
+        mockAdminAuthService.findCliRedirect.mockResolvedValue(null);
+        const config = (
+          controller as unknown as { configService: ConfigService }
+        ).configService;
+        jest
+          .spyOn(config, 'get')
+          .mockImplementation((key: string) =>
+            key === 'discord.adminFrontendUrl'
+              ? 'https://admin.example.com/admin'
+              : key === 'app.baseUrl'
+                ? 'https://api.example.com'
+                : 'development',
+          );
+        const res = mockRes();
+
+        await controller[handler](
+          'code123',
+          'admin-state',
+          { headers: {} } as any,
+          res as any,
+        );
+
+        expect(
+          mockAdminAuthService.handleAdminDiscordCallback,
+        ).not.toHaveBeenCalled();
+        expect(res.cookie).not.toHaveBeenCalledWith(
+          'admin_session',
+          expect.anything(),
+          expect.anything(),
+        );
+        expect(res.redirect).toHaveBeenCalledWith(
+          expect.stringContaining('error='),
+        );
+      },
+    );
+
+    it('a matching browser clears the cookie after the login', async () => {
+      mockAuthService.handleDiscordCallback.mockResolvedValue({
+        url: 'http://localhost/callback?code=abc',
+      });
+      const res = mockRes();
+
+      await controller.discordCallback(
+        'code123',
+        'state456',
+        browserFor('state456') as any,
+        res as any,
+      );
+
+      expect(mockAuthService.handleDiscordCallback).toHaveBeenCalled();
+      expect(res.clearCookie).toHaveBeenCalledWith(
+        'mcid_login_state',
+        expect.objectContaining({ path: '/api/auth' }),
+      );
+    });
   });
 
   // ── admin CLI login (mcid-cli) ──────────────────────────────────────

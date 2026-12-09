@@ -690,9 +690,23 @@ describeIf('/api/auth (e2e)', () => {
         },
       ]);
 
+      // The browser that started the login holds a cookie for its state.
+      const loginStateCookie = (
+        discordRes.headers['set-cookie'] as unknown as string[]
+      ).find((c: string) => c.startsWith('mcid_login_state='))!;
+      expect(loginStateCookie).toBeTruthy();
+
+      // Another browser presenting the same callback URL is refused.
+      const foreignRes = await request(app.getHttpServer())
+        .get('/api/auth/discord/callback')
+        .query({ code: 'discord-auth-code-e2e', state: oauthState })
+        .expect(400);
+      expect(foreignRes.headers.location).toBeUndefined();
+
       // Step 4: GET /auth/discord/callback → redirects to platform with code
       const callbackRes = await request(app.getHttpServer())
         .get('/api/auth/discord/callback')
+        .set('Cookie', loginStateCookie)
         .query({ code: 'discord-auth-code-e2e', state: oauthState })
         .expect(302);
 

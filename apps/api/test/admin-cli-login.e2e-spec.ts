@@ -228,9 +228,16 @@ describe('Admin CLI login (e2e)', () => {
       .set('Accept', 'application/json')
       .expect(200);
     const state = new URL(res.body.url).searchParams.get('state')!;
+    const loginStateCookie = (
+      res.headers['set-cookie'] as unknown as string[]
+    ).find((c: string) => c.startsWith('mcid_login_state='))!;
     mockDiscordConsent([EXECUTIVE_ROLE_ID]);
 
-    const cb = await callback('/api/auth/admin/discord/callback', state);
+    const cb = await request(app.getHttpServer())
+      .get('/api/auth/admin/discord/callback')
+      .set('Cookie', loginStateCookie)
+      .query({ code: 'discord-code', state })
+      .expect(302);
 
     expect(cb.headers.location).not.toContain('127.0.0.1:53123');
     expect(String(cb.headers['set-cookie'])).toContain('admin_session=');
