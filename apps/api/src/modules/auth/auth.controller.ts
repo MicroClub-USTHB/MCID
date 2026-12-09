@@ -75,7 +75,13 @@ import {
 
 type RequestWithProject = Request & { project?: { id: string } };
 
+/**
+ * In production the `__Host-` prefix makes browsers refuse a copy planted by
+ * a sibling subdomain (it must be `Secure`, have `Path=/` and no `Domain`).
+ * Over http in development the prefix is unusable.
+ */
 const LOGIN_STATE_COOKIE = 'mcid_login_state';
+const SECURE_LOGIN_STATE_COOKIE = `__Host-${LOGIN_STATE_COOKIE}`;
 
 const ANOTHER_BROWSER =
   'This sign-in was started in another browser or has expired. Please sign in again.';
@@ -111,6 +117,13 @@ export class AuthController {
     return this.configService.get<string>('app.nodeEnv') === 'production';
   }
 
+  /** Name and path of the login state cookie, the same to set, read and clear. */
+  private get loginStateCookie(): { name: string; path: string } {
+    return this.isProduction
+      ? { name: SECURE_LOGIN_STATE_COOKIE, path: '/' }
+      : { name: LOGIN_STATE_COOKIE, path: `/${this.apiPrefix}/auth` };
+  }
+
   /**
    * Ties a Discord login to the browser that starts it: the callback only
    * accepts a state whose hash this browser holds (RFC 6749 section 10.12).
@@ -118,21 +131,21 @@ export class AuthController {
   private setLoginStateCookie(res: Response, discordUrl: string): void {
     const state = new URL(discordUrl).searchParams.get('state');
     if (!state) return;
-    res.cookie(LOGIN_STATE_COOKIE, hashLoginState(state), {
+    const { name, path } = this.loginStateCookie;
+    res.cookie(name, hashLoginState(state), {
       httpOnly: true,
       sameSite: 'lax',
       secure: this.isProduction,
       maxAge: 10 * 60 * 1000,
-      path: `/${this.apiPrefix}/auth`,
+      path,
     });
   }
 
   /** Whether this browser started the login of `state`. Clears the cookie. */
   private startedHere(req: Request, res: Response, state: string): boolean {
-    const held = (req.cookies as Record<string, string> | undefined)?.[
-      LOGIN_STATE_COOKIE
-    ];
-    res.clearCookie(LOGIN_STATE_COOKIE, { path: `/${this.apiPrefix}/auth` });
+    const { name, path } = this.loginStateCookie;
+    const held = (req.cookies as Record<string, string> | undefined)?.[name];
+    res.clearCookie(name, { path, secure: this.isProduction });
     if (typeof held !== 'string' || typeof state !== 'string') return false;
     const expected = Buffer.from(hashLoginState(state));
     const actual = Buffer.from(held);

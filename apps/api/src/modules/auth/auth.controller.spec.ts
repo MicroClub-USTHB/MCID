@@ -556,6 +556,91 @@ describe('AuthController', () => {
       },
     );
 
+    describe('in production', () => {
+      const SECURE_NAME = '__Host-mcid_login_state';
+
+      beforeEach(() => {
+        const config = (
+          controller as unknown as { configService: ConfigService }
+        ).configService;
+        const get = config.get.bind(config);
+        jest
+          .spyOn(config, 'get')
+          .mockImplementation((key: string) =>
+            key === 'app.nodeEnv' ? 'production' : get(key),
+          );
+      });
+
+      it('sets a __Host- cookie: Secure, Path=/ and no Domain', async () => {
+        mockAdminAuthService.buildAdminDiscordLoginUrl.mockResolvedValue({
+          url: 'https://discord.com/oauth2/authorize?state=admin-state',
+        });
+        const res = mockRes();
+
+        await controller.adminDiscordLogin(
+          {} as any,
+          { headers: { accept: 'text/html' } } as any,
+          res as any,
+        );
+
+        const call = res.cookie.mock.calls.find(([name]) =>
+          String(name).endsWith('mcid_login_state'),
+        );
+        expect(call).toEqual([
+          SECURE_NAME,
+          createHash('sha256').update('admin-state').digest('hex'),
+          expect.objectContaining({
+            httpOnly: true,
+            sameSite: 'lax',
+            secure: true,
+            path: '/',
+          }),
+        ]);
+        expect(call?.[2]).not.toHaveProperty('domain');
+      });
+
+      it('ignores a plain mcid_login_state cookie planted by a sibling subdomain', async () => {
+        const res = mockRes();
+
+        await controller.discordCallback(
+          'code123',
+          'state456',
+          browserFor('state456') as any,
+          res as any,
+        );
+
+        expect(mockAuthService.handleDiscordCallback).not.toHaveBeenCalled();
+        expect(res.status).toHaveBeenCalledWith(400);
+      });
+
+      it('completes the login from the __Host- cookie and clears it', async () => {
+        mockAuthService.handleDiscordCallback.mockResolvedValue({
+          url: 'http://localhost/callback?code=abc',
+        });
+        const res = mockRes();
+
+        await controller.discordCallback(
+          'code123',
+          'state456',
+          {
+            headers: {},
+            cookies: {
+              [SECURE_NAME]: createHash('sha256')
+                .update('state456')
+                .digest('hex'),
+            },
+          } as any,
+          res as any,
+        );
+
+        expect(mockAuthService.handleDiscordCallback).toHaveBeenCalled();
+        expect(res.clearCookie).toHaveBeenCalledWith(SECURE_NAME, {
+          path: '/',
+          secure: true,
+        });
+      });
+    });
+
     it('a matching browser clears the cookie after the login', async () => {
       mockAuthService.handleDiscordCallback.mockResolvedValue({
         url: 'http://localhost/callback?code=abc',
