@@ -670,4 +670,23 @@ describe('a schema without steps', () => {
     ]);
     expect(body.schema.required).toEqual(['title', 'kind']);
   });
+
+  it('documents X-API-Key in both the OpenAPI security scheme and Markdown examples', () => {
+    const spec = renderOpenApi(input) as Record<string, any>;
+    expect(spec.components.securitySchemes.apiKey).toEqual({
+      type: 'apiKey',
+      in: 'header',
+      name: 'X-API-Key',
+      description: 'Project API key',
+    });
+
+    const signedMd = renderMarkdown(input);
+    expect(signedMd).toContain('X-API-Key');
+    expect(signedMd).not.toContain('Authorization: Bearer');
+    expect(signedMd).not.toContain('Bearer ${process.env.MCID_API_KEY}');
+
+    const unsignedMd = renderMarkdown({ ...input, requireSignature: false });
+    expect(unsignedMd).toContain('-H "X-API-Key: $MCID_API_KEY"');
+    expect(unsignedMd).not.toContain('Authorization: Bearer');
+  });
 });

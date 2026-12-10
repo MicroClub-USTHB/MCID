@@ -18,7 +18,7 @@ import { ProjectAuthCacheService } from '../../modules/projects/project-auth-cac
 import { PROJECT_OPERATION_KEY } from '../decorators/require-project-operation.decorator';
 import type { ProjectServerOperation } from '../../modules/projects/projects.repository';
 import { verifyApiKey } from '../utils/api-key.util';
-import { extractApiKey } from '../utils/auth.util';
+import { extractApiKey, extractBearerToken } from '../utils/auth.util';
 import { SCOPE_KEY } from '../decorators/require-scope.decorator';
 import { HIDE_INACCESSIBLE_SERVER_KEY } from '../decorators/hide-inaccessible-server.decorator';
 
@@ -48,9 +48,24 @@ export class ApiKeyGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<RequestWithProject>();
+
+    if (request.query && 'apiKey' in request.query) {
+      throw new BadRequestException({
+        statusCode: 400,
+        error: 'api_key_in_query',
+        message:
+          'API keys are not accepted in the query string; send the key in the X-API-Key header instead',
+      });
+    }
+
     const apiKey = extractApiKey(request);
 
     if (!apiKey) {
+      if (extractBearerToken(request)) {
+        throw new UnauthorizedException(
+          'API key must be sent in the X-API-Key header, not Authorization: Bearer',
+        );
+      }
       throw new UnauthorizedException('API key is required');
     }
 

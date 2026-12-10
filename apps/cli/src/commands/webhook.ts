@@ -289,7 +289,7 @@ export function registerWebhookCommand(program: Command): void {
             process.stdout.write(
               `curl -X POST "${submitUrl}" \\\n` +
                 `  -H "Content-Type: application/json" \\\n` +
-                `  -H "Authorization: Bearer ${printedKey}" \\\n` +
+                `  -H "X-API-Key: ${printedKey}" \\\n` +
                 (origin ? `  -H "Origin: ${origin}" \\\n` : '') +
                 `  -H "X-MCID-Signature: ${signatureHeader}" \\\n` +
                 `  -d '${rawPayload.replace(/'/g, "'\\''")}'\n`,
@@ -312,7 +312,7 @@ export function registerWebhookCommand(program: Command): void {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              Authorization: `Bearer ${apiKey}`,
+              'X-API-Key': apiKey,
               ...(origin ? { Origin: origin } : {}),
               'X-MCID-Signature': signatureHeader,
             },
