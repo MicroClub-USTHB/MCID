@@ -256,5 +256,42 @@ describe('webhook send --data schema validation', () => {
 
     expect(result.stderr).toBe('');
     expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('-H "X-API-Key: <MCID_API_KEY>"');
+    expect(result.stdout).not.toContain('Authorization: Bearer');
+  });
+
+  it('authenticates the submission request with X-API-Key instead of Bearer', async () => {
+    const tmp = await mkdtemp(join(tmpdir(), 'mcid-send-'));
+    await configWithStoredSecret(tmp);
+    const dataFile = join(tmp, 'payload.json');
+    await writeFile(
+      dataFile,
+      JSON.stringify({
+        contact: {
+          message: 'hello',
+          topic: 'support',
+          profile: { bio: 'A short bio.' },
+          tags: ['one'],
+        },
+      }),
+      'utf8',
+    );
+
+    const result = await runCli(
+      ['webhook', 'send', 'contact-form', '--data', dataFile, '--api-key', 'pk_test.secret'],
+      {
+        routes: {
+          ...sendRoutes(),
+          [`POST /inbound-webhooks/${WEBHOOK_ID}/submit`]: () => json({ id: 'sub-1' }, 201),
+        },
+      },
+    );
+
+    expect(result.exitCode).toBe(0);
+    const submitReq = result.requests.find(
+      (r) => r.path === `/inbound-webhooks/${WEBHOOK_ID}/submit`,
+    );
+    expect(submitReq?.headers['X-API-Key']).toBe('pk_test.secret');
+    expect(submitReq?.headers['Authorization']).toBeUndefined();
   });
 });

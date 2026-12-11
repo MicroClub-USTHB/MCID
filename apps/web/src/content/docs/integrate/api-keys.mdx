@@ -27,13 +27,10 @@ curl -s "$MCID_URL/servers/$MCID_SERVER_ID/members?limit=1" \
   -H "X-API-Key: $MCID_API_KEY"
 ```
 
-The guard also accepts the key as `Authorization: Bearer <key>`, which is what the Swagger page uses. It looks in this order and uses the first it finds:
+The guard reads `X-API-Key` only:
 
-1. `Authorization: Bearer <key>`
-2. `X-API-Key: <key>`
-3. an `apiKey` query parameter
-
-Prefer `X-API-Key`. The query form is accepted by the guard, but most endpoints reject unknown query parameters, so `?apiKey=` returns a 400 `property apiKey should not exist` on, for example, the members list. A key in a URL also ends up in logs. If your HTTP client already sets an `Authorization` header, MCID reads that as the key and ignores `X-API-Key`.
+- Sending the key in the `?apiKey=` query parameter is refused with `400` (`api_key_in_query`) so the secret does not end up in proxy logs, browser history or `Referer` headers.
+- Sending `Authorization: Bearer` on an API-key route answers `401` with a message telling you to use `X-API-Key`. `Authorization: Bearer` is reserved for member and admin session tokens.
 
 Send the key from your backend only. It must never reach a browser. Browsers use the member's session token or the SSO cookie, as described in [Login with Micro Club](/docs/integrate/sso). Cross-origin browser calls can carry the `X-API-Key` header, but that does not make it safe to ship the key to one.
 
@@ -121,7 +118,9 @@ MCID stores the keys in PostgreSQL rather than Redis. A key must survive a Redis
 | Status | `message`                                                             | Meaning and fix                                                                               |
 | ------ | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | 401    | `API key is required`                                                 | No key was sent. Add the `X-API-Key` header.                                                  |
+| 401    | `API key must be sent in the X-API-Key header, not Authorization: Bearer` | `Authorization: Bearer` was sent on an API-key route. Move the key to `X-API-Key`.       |
 | 401    | `Invalid API key`                                                     | The key matches no active project: wrong, regenerated, or the project is revoked.             |
+| 400    | `API keys are not accepted in the query string; send the key in the X-API-Key header instead` | `?apiKey=` was sent (`error: "api_key_in_query"`). Move the key to `X-API-Key`.       |
 | 403    | `Project is not allowed to perform READ on server 900000000000000002` | The project has no access to that server, or lacks that operation. Ask an admin to grant it.  |
 | 403    | `Insufficient scope: 'read_members' is required`                      | The project has the server but not this scope. Ask an admin to add the scope.                 |
 | 403    | `Server not found or inactive`                                        | The server is not known to MCID or an admin disabled it.                                      |
