@@ -71,6 +71,8 @@ HTTP/1.1 302 Found
 Location: /api/auth/discord
 ```
 
+On its way to Discord, the browser also gets a short-lived `__Host-mcid_login_state` cookie (`mcid_login_state` outside production, where it is not `Secure`). The `__Host-` prefix stops another subdomain from planting its own copy. Discord's callback only completes in the browser that holds it, so a callback link opened anywhere else shows an MCID error page instead of signing that browser in.
+
 The callback code lives for 120 seconds by default and works once. When the address is registered but something else is wrong, MCID redirects back to you with the reason, so your page can show it:
 
 ```http
