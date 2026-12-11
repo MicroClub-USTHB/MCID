@@ -15,6 +15,7 @@ import { CallbackCodeRepository } from './repositories/callback-code.repository'
 import { AdminCliCodeRepository } from './repositories/admin-cli-code.repository';
 import { DiscordService } from '../discord/discord.service';
 import { ProjectsRepository } from '../projects/projects.repository';
+import { ProjectAccessService } from '../projects/project-access.service';
 import { randomBytes, createHash } from 'crypto';
 import { DRIZZLE } from '../../database/database.module';
 import type { DrizzleDB } from '../../database/database.module';
@@ -52,6 +53,7 @@ export class AuthService {
     private readonly callbackCodeRepository: CallbackCodeRepository,
     private readonly adminCliCodeRepository: AdminCliCodeRepository,
     private readonly projectsRepository: ProjectsRepository,
+    private readonly projectAccessService: ProjectAccessService,
     private readonly configService: ConfigService,
     private readonly discordService: DiscordService,
     private readonly discordIdentityService: DiscordIdentityService,
@@ -318,7 +320,6 @@ export class AuthService {
     redirectUri: string,
     serverId: string,
     clientState: string,
-    memberRoleIds: string[],
   ): Promise<{ ok: true; url: string } | AuthorizeFailure> {
     const checked = await this.validateClientRequest(
       clientId,
@@ -328,18 +329,19 @@ export class AuthService {
     );
     if (!checked.ok) return checked;
 
-    const accessResult = await this.checkProjectRoleAccess(
+    const access = await this.projectAccessService.decide(
+      memberId,
       checked.projectId,
-      memberRoleIds,
-      redirectUri,
-      clientState,
+      serverId,
     );
-    if (!accessResult.ok) {
+    if (!access.allowed) {
+      const lostRole = access.reason === 'insufficient_roles';
       return {
         ok: false,
-        error: 'insufficient_roles',
-        description:
-          'You do not have the required roles to access this platform',
+        error: lostRole ? 'insufficient_roles' : 'not_in_server',
+        description: lostRole
+          ? 'You do not have the required roles to access this platform'
+          : 'You must be a member of the required Discord server',
         redirectUri,
         state: clientState,
       };
@@ -607,6 +609,15 @@ export class AuthService {
         );
       }
 
+      const stillAllowed = await this.projectAccessService.mayUse(
+        callbackCode.memberId,
+        callbackCode.clientId,
+        callbackCode.serverId,
+      );
+      if (!stillAllowed) {
+        throw new UnauthorizedException('Invalid session');
+      }
+
       const { token, refreshToken, expiresAt } =
         await this.sessionIssuanceService.issueSession(
           {
@@ -670,6 +681,18 @@ export class AuthService {
 
     if (!session.member) {
       throw new UnauthorizedException('Invalid session');
+    }
+
+    if (session.projectId) {
+      const allowed = await this.projectAccessService.mayUse(
+        session.memberId,
+        session.projectId,
+        session.serverId,
+      );
+      if (!allowed) {
+        await this.sessionRepository.deleteByToken(token, session.projectId);
+        throw new UnauthorizedException('Invalid session');
+      }
     }
 
     const roles = session.serverId

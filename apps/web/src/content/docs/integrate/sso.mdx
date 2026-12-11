@@ -188,6 +188,8 @@ curl -s -X POST "$MCID_URL/auth/validate" \
 
 A 200 returns `{ "member": { ... }, "roles": [ ... ] }`, with roles read live, so a Discord role a member lost counts from the next call. A 401 `Invalid session` means the token is expired, revoked, or was issued to a different project. Tokens never work across projects, even for the same member. The limit is 60 calls a minute, so cache a positive answer for a few seconds on your side instead of calling on every request.
 
+Access also ends when Discord says so. When a member leaves or is banned from the server, MCID deletes every session bound to that server (and the global SSO session when it is the main server). When a member loses a role a project required, MCID deletes that member's sessions for every affected project. The next `/auth/validate` or `/auth/token/refresh` answers 401 `Invalid session`, and the member has to sign in through Discord again. Leaving or losing a role on one server never revokes sessions for another server or for projects that still accept the member.
+
 ## Refresh before it expires
 
 Trade the pair for a new one. This call is authenticated by the session token itself, as a Bearer token, not by your API key:

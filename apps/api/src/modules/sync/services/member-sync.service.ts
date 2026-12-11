@@ -9,6 +9,7 @@ import { PermissionCacheService } from '../../permissions/permission-cache.servi
 import { ServersRepository } from '../../servers/servers.repository';
 import { AdminAccessService } from '../../admin-access/admin-access.service';
 import { AuditService } from '../../audit/audit.service';
+import { SessionRevocationService } from '../../auth/services/session-revocation.service';
 
 @Injectable()
 export class MemberSyncService {
@@ -21,6 +22,7 @@ export class MemberSyncService {
     private readonly serversRepository: ServersRepository,
     private readonly adminAccess: AdminAccessService,
     private readonly auditService: AuditService,
+    private readonly sessionRevocation: SessionRevocationService,
   ) {}
 
   /**
@@ -269,6 +271,15 @@ export class MemberSyncService {
       `handleMemberRemove removeMemberRolesForServer(${guildMember.id})`,
       this.logger,
     );
+    await withRetry(
+      () =>
+        this.sessionRevocation.revokeOnMemberLeft(
+          guildMember.id,
+          guildMember.guild.id,
+        ),
+      `handleMemberRemove revokeOnMemberLeft(${guildMember.id})`,
+      this.logger,
+    );
     await this.permissionCache.invalidateMember(guildMember.id);
     await this.syncLogService.recordEventChange(
       guildMember.guild.id,
@@ -324,6 +335,9 @@ export class MemberSyncService {
     const rolesChanged =
       oldRoles.size !== newRoles.size ||
       !oldRoles.every((role) => newRoles.has(role.id));
+    const lostRoleIds = rolesChanged
+      ? [...oldRoles.keys()].filter((roleId) => !newRoles.has(roleId))
+      : [];
 
     if (rolesChanged) {
       const newRoleIds = [...newRoles.keys()];
@@ -357,6 +371,18 @@ export class MemberSyncService {
       `handleMemberUpdate upsertServerMembership(${newMember.id})`,
       this.logger,
     );
+    if (lostRoleIds.length > 0) {
+      await withRetry(
+        () =>
+          this.sessionRevocation.revokeOnRoleLoss(
+            newMember.id,
+            newMember.guild.id,
+            lostRoleIds,
+          ),
+        `handleMemberUpdate revokeOnRoleLoss(${newMember.id})`,
+        this.logger,
+      );
+    }
     if (rolesChanged) {
       await this.permissionCache.invalidateMember(newMember.id);
     }
