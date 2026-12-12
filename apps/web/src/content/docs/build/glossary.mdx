@@ -36,7 +36,7 @@ The words MCID uses, in alphabetical order. Where a term has a page of its own, 
 | Signing secret | The `whsec_` secret that signs requests to one inbound webhook. It is shown once and stored encrypted. |
 | Silent login | An SSO check with `prompt=none`: a project backend asks whether the browser already has an MCID session, and MCID answers with a code or `login_required`, never the Discord screen. See [Sign in without a click](/docs/integrate/sso#sign-in-without-a-click). |
 | Slug | A short lowercase name, such as `recruitment-2026`, unique within a project, that names an inbound webhook. |
-| SSO | Single sign-on. After one Discord login, the `mcid_sso` cookie lets a member sign in to other projects without the Discord screen. See [Login with Micro Club](/docs/integrate/sso). |
+| SSO | Single sign-on. After one Discord login, the SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in production) lets a member sign in to other projects without the Discord screen. See [Login with Micro Club](/docs/integrate/sso). |
 | Step | A part of an inbound webhook schema that is a form, holding its own fields. A flat schema has no steps. |
 | Submission | One accepted request to an inbound webhook, stored after it passed the schema. |
 | Sync | Keeping PostgreSQL in step with Discord: a full sync of a server, or a live update from a gateway event. See [Architecture](/docs/build/architecture#discord-the-bot-and-the-sync). |
