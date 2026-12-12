@@ -3,7 +3,7 @@ title: 'Login with Micro Club'
 description: 'Sign members in with MCID: the two entry points, the callback, the code exchange, sessions, refresh, logout and migrating an old integration.'
 ---
 
-MCID is the identity provider for Micro Club projects. A member signs in with Discord once, and your project receives a session token for that member, scoped to your project. This page shows the whole flow, the two ways to start it, and every call your backend makes afterwards.
+MCID is the identity provider for Micro Club projects. A member signs in with Discord once, and your project receives a session token for that member, scoped to your project. MCID keeps its global SSO cookie on the API host only: its name is `mcid_sso` in development and `__Host-mcid_sso` in production. This page shows the whole flow, the two ways to start it, and every call your backend makes afterwards.
 
 ## The flow
 
@@ -15,8 +15,8 @@ MCID is the identity provider for Micro Club projects. A member signs in with Di
 />
 
 1. The member clicks your login button. Your page sends the browser to MCID with four query parameters.
-2. MCID checks the project, the redirect address and the server. If the browser has a valid `mcid_sso` cookie, MCID skips Discord and goes straight to step 4. Otherwise it sends the member through Discord.
-3. After Discord, MCID finds or creates the member, checks that they belong to the server and hold a role your project accepts, and sets the `mcid_sso` cookie.
+2. MCID checks the project, the redirect address and the server. If the browser has a valid SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in production), MCID skips Discord and goes straight to step 4. Otherwise it sends the member through Discord.
+3. After Discord, MCID finds or creates the member, checks that they belong to the server and hold a role your project accepts, and sets the SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in production).
 4. MCID redirects the browser to your `redirect_uri` with a one-time `code` and your `state`.
 5. Your backend exchanges the code for a session token with `POST /api/auth/token`, using the project API key.
 
@@ -27,7 +27,7 @@ There are two, and everything after the redirect is identical.
 | If you want                                                         | Use                           | Behaviour                                                                           |
 | ------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------- |
 | The standard "Login with Micro Club" button                         | `GET /api/auth/sso/authorize` | Members who already signed in on any MCID project skip the Discord screen.          |
-| To make the member prove who they are again, for a sensitive action | `GET /api/auth/authorize`     | Always goes through Discord, even when the browser holds a valid `mcid_sso` cookie. |
+| To make the member prove who they are again, for a sensitive action | `GET /api/auth/authorize`     | Always goes through Discord, even when the browser holds a valid SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in production). |
 
 Both take the same query parameters:
 
@@ -98,7 +98,7 @@ MCID never redirects to an address it cannot trust. When `client_id` or `redirec
 
 ## Sign in without a click
 
-A member who already signed in on another MCID project has a valid `mcid_sso` cookie. Your project can find that out on the first visit, with no login button, by adding `prompt=none` to the SSO entry point:
+A member who already signed in on another MCID project has a valid SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in production). Your project can find that out on the first visit, with no login button, by adding `prompt=none` to the SSO entry point:
 
 ```http
 GET /api/auth/sso/authorize?client_id=...&redirect_uri=...&server_id=...&state=...&prompt=none
@@ -108,8 +108,8 @@ MCID checks the request like any other, then answers in one of two ways:
 
 | The browser has            | MCID redirects to your `redirect_uri` with                                       |
 | -------------------------- | -------------------------------------------------------------------------------- |
-| A valid `mcid_sso` cookie  | `code` and `state`, exactly like a normal SSO login. Exchange the code as usual. |
-| No valid `mcid_sso` cookie | `error=login_required` and `state`. MCID never sends the browser to Discord.     |
+| A valid SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in production) | `code` and `state`, exactly like a normal SSO login. Exchange the code as usual. |
+| No valid SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in production) | `error=login_required` and `state`. MCID never sends the browser to Discord. |
 
 The checks run first, so a bad `client_id`, an unregistered `redirect_uri` or a wrong `server_id` fails exactly as before: a JSON 400 when MCID cannot trust the address, an `error` redirect otherwise. An unknown `prompt` value is a 400.
 
@@ -123,7 +123,7 @@ Your **backend** starts this, not your page, because it holds the API key and th
 
 Do not run this on every page of a public site for every visitor you have not checked yet, and always set the "already checked" cookie. Without it, each page load is a redirect round trip.
 
-A site with no backend of its own cannot do this directly, because the code exchange needs the API key. Put a small serverless function in front that holds the key and runs steps 1 to 4, and the site becomes the same case as a project with a backend. A hidden iframe does not work: the `mcid_sso` cookie is `SameSite=Lax`, so the browser does not send it from a frame on another site.
+A site with no backend of its own cannot do this directly, because the code exchange needs the API key. Put a small serverless function in front that holds the key and runs steps 1 to 4, and the site becomes the same case as a project with a backend. A hidden iframe does not work: the SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in production) is `SameSite=Lax`, so the browser does not send it from a frame on another site.
 
 ## Exchange the code
 
@@ -221,7 +221,7 @@ Three calls end sessions, from narrow to wide.
 
 ## Browser-only SSO endpoints
 
-These read the `mcid_sso` cookie, so the browser calls them with `credentials: 'include'`. They take no API key.
+These read the SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in production), so the browser calls them with `credentials: 'include'`. They take no API key.
 
 - `GET /api/auth/sso/session` answers who is signed in: `{ "authenticated": true, "member": { ... }, "expiresAt": "..." }`, or 401 `{ "authenticated": false }`. Use it for a shared "Signed in as Alice" header.
 - `GET /api/auth/sso/sessions` lists the project sessions under the cookie, without any token material, for a "Signed in to" screen:
@@ -251,7 +251,7 @@ These read the `mcid_sso` cookie, so the browser calls them with `credentials: '
 
 | Endpoint                         | Authenticated by            | Called by    | Purpose                                                                                     |
 | -------------------------------- | --------------------------- | ------------ | ------------------------------------------------------------------------------------------- |
-| `GET /api/auth/sso/authorize`    | `mcid_sso` cookie, optional | Browser      | SSO-aware login, skips Discord when the cookie is valid. With `prompt=none` it only checks. |
+| `GET /api/auth/sso/authorize`    | SSO cookie, optional (`mcid_sso` in development, `__Host-mcid_sso` in production) | Browser      | SSO-aware login, skips Discord when the cookie is valid. With `prompt=none` it only checks. |
 | `GET /api/auth/authorize`        | none                        | Browser      | Login that always goes through Discord.                                                     |
 | `GET /api/auth/discord/callback` | none                        | Discord      | Internal. Both entry points end here.                                                       |
 | `POST /api/auth/token`           | API key                     | Your backend | Exchange the one-time code for a session.                                                   |
@@ -259,9 +259,9 @@ These read the `mcid_sso` cookie, so the browser calls them with `credentials: '
 | `POST /api/auth/validate`        | API key                     | Your backend | Check a token and get the member's current roles.                                           |
 | `POST /api/auth/logout`          | API key                     | Your backend | End one session of your project.                                                            |
 | `POST /api/auth/logout-all`      | API key                     | Your backend | End all of a member's sessions on your project.                                             |
-| `GET /api/auth/sso/session`      | `mcid_sso` cookie           | Browser      | Who is signed in.                                                                           |
-| `GET /api/auth/sso/sessions`     | `mcid_sso` cookie           | Browser      | The project sessions under the cookie.                                                      |
-| `POST /api/auth/sso/logout`      | `mcid_sso` cookie           | Browser      | Log out of every project at once.                                                           |
+| `GET /api/auth/sso/session`      | SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in production) | Browser | Who is signed in. |
+| `GET /api/auth/sso/sessions`     | SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in production) | Browser | The project sessions under the cookie. |
+| `POST /api/auth/sso/logout`      | SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in production) | Browser | Log out of every project at once. |
 
 ## Move an existing integration to SSO
 
@@ -272,7 +272,17 @@ You do not have to. `GET /api/auth/authorize` is unchanged and keeps working.
 3. Optionally show the signed-in member with `GET /api/auth/sso/session`.
 4. Optionally sign members in without a click, from your backend, with `prompt=none`. See [Sign in without a click](#sign-in-without-a-click).
 
-A login through `/api/auth/authorize` still sets the SSO cookie, so the member's next login through `/api/auth/sso/authorize` can skip Discord.
+A login through `/api/auth/authorize` still sets the SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in production), so the member's next login through `/api/auth/sso/authorize` can skip Discord.
+
+## Move from the shared-domain cookie
+
+The production cookie is host-only, secure, HTTP-only, and uses `Path=/` and `SameSite=Lax`. It is named `__Host-mcid_sso`, which browsers accept only without a Domain attribute. The browser sends it to the MCID API host, not to project hosts. The admin panel can remain on another same-site host and call the API with `credentials: 'include'`.
+
+Deploy the migration by setting `LEGACY_SSO_COOKIE_DOMAIN` to the old `SSO_COOKIE_DOMAIN` value and removing `SSO_COOKIE_DOMAIN` in the same release. Production startup rejects a non-empty `SSO_COOKIE_DOMAIN` because it would continue exposing the member's sign-in to every subdomain. `SSO_COOKIE_NAME` is removed from configuration and is ignored if it is still set; the cookie name is fixed by `NODE_ENV` (`mcid_sso` in development, `__Host-mcid_sso` in production). `LEGACY_SSO_COOKIE_DOMAIN` accepts a hostname with an optional leading dot. It only clears the old cookie; MCID never uses it to set a cookie.
+
+When a request to `/api/auth/sso/session`, `/api/auth/sso/authorize`, `/api/auth/sso/logout`, `/api/auth/sso/sessions`, or `/api/auth/discord/callback` carries the old `mcid_sso` cookie, MCID clears both its host-only and configured domain variants. The old cookie does not authenticate the request, so the member signs in with Discord once more. Remove `LEGACY_SSO_COOKIE_DOMAIN` after `SSO_TTL_SEC` has elapsed. `SSO_TTL_SEC` defaults to 30 days.
+
+Clearing a browser cookie does not revoke a token that someone already copied. MCID does not automatically revoke existing SSO sessions during this migration. If an exposure is suspected, an operator can remove the affected rows from the `sso_sessions` table manually.
 
 ## Rules to keep
 
@@ -284,4 +294,4 @@ A login through `/api/auth/authorize` still sets the SSO cookie, so the member's
 
 The full request and response fields are in the [Authentication reference](/docs/api-reference/project/authentication) and the [SSO reference](/docs/api-reference/project/authentication-sso).
 
-Source: `apps/api/src/modules/auth/auth.controller.ts`, `apps/api/src/modules/auth/auth.service.ts`, `apps/api/src/modules/auth/services/sso.service.ts`, `apps/api/src/modules/projects/projects.repository.ts`, `docs/auth-integration.md`.
+Source: `apps/api/src/modules/auth/auth.controller.ts`, `apps/api/src/modules/auth/auth.service.ts`, `apps/api/src/modules/auth/services/sso.service.ts`, `apps/api/src/modules/projects/projects.repository.ts`, `apps/api/src/common/utils/sso-cookie.util.ts`, `apps/api/src/config/app.config.ts`, `apps/api/src/config/config.module.ts`, `apps/api/src/database/entities/sso-session.entity.ts`, `docs/auth-integration.md`.

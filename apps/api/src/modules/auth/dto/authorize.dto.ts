@@ -45,7 +45,8 @@ export class AuthorizeQueryDto {
     enum: ['none'],
     description:
       'Silent login check, only honoured by `GET /auth/sso/authorize`. With ' +
-      '`none`, a browser without a valid `mcid_sso` cookie is redirected back ' +
+      '`none`, a browser without a valid SSO cookie (`mcid_sso` in development, ' +
+      '`__Host-mcid_sso` in production) is redirected back ' +
       'with `error=login_required` instead of being sent to Discord.',
   })
   @IsOptional()

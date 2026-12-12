@@ -156,6 +156,21 @@ What else changes for running clients:
 - Inbound webhook senders must sign with the `X-MCID-Signature` header; the
   old header is no longer read.
 
+## Host-only SSO cookie migration
+
+- The SSO cookie is host-only: `mcid_sso` in development and
+  `__Host-mcid_sso` in production.
+- `SSO_COOKIE_NAME` is removed from configuration and is ignored if it is
+  still set.
+- Set `LEGACY_SSO_COOKIE_DOMAIN` to the old `SSO_COOKIE_DOMAIN` value and
+  remove `SSO_COOKIE_DOMAIN` in the same release. Members who only have the
+  old cookie sign in with Discord once more. Remove
+  `LEGACY_SSO_COOKIE_DOMAIN` after `SSO_TTL_SEC` has elapsed (30 days by
+  default).
+- Clearing a cookie does not revoke tokens someone already copied. If
+  exposure is suspected, an operator can manually remove affected rows from
+  `sso_sessions`.
+
 ## 6. Postgres backups
 
 The database data lives in the `pg_data` volume and **survives redeploys**, but it
