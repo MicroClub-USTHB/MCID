@@ -404,7 +404,9 @@ describe('MemberSyncService', () => {
       await service.handleMemberUpdate(oldMember, newMember);
 
       expect(mockMemberRepo.replaceMemberRoles).toHaveBeenCalled();
-      expect(mockSessionRevocation.revokeWhereNotAllowed).not.toHaveBeenCalled();
+      expect(
+        mockSessionRevocation.revokeWhereNotAllowed,
+      ).not.toHaveBeenCalled();
     });
 
     it('does not revoke when only the profile changed', async () => {
@@ -414,7 +416,9 @@ describe('MemberSyncService', () => {
       await service.handleMemberUpdate(base, renamed);
 
       expect(mockMemberRepo.replaceMemberRoles).not.toHaveBeenCalled();
-      expect(mockSessionRevocation.revokeWhereNotAllowed).not.toHaveBeenCalled();
+      expect(
+        mockSessionRevocation.revokeWhereNotAllowed,
+      ).not.toHaveBeenCalled();
     });
   });
 

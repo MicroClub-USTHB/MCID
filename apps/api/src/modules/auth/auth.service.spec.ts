@@ -1112,7 +1112,10 @@ describe('AuthService', () => {
         expiresAt: new Date(),
         session: { id: 'sess-1' },
       });
-      mockMemberRepo.findById.mockResolvedValue({ id: 'u1', username: 'alice' });
+      mockMemberRepo.findById.mockResolvedValue({
+        id: 'u1',
+        username: 'alice',
+      });
       mockMemberRepo.getMemberRolesInServer.mockResolvedValue([]);
 
       await service.exchangeCodeForToken('p1', 'good-code', 'http://redir');

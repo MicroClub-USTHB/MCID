@@ -24,7 +24,13 @@ import { AuditModule } from '../audit/audit.module';
 import { ProjectAccessModule } from '../project-access/project-access.module';
 
 @Module({
-  imports: [DiscordModule, ProjectsModule, ServersModule, AuditModule,ProjectAccessModule],
+  imports: [
+    DiscordModule,
+    ProjectsModule,
+    ServersModule,
+    AuditModule,
+    ProjectAccessModule,
+  ],
   controllers: [AuthController, AdminProfileController],
   providers: [
     AuthService,

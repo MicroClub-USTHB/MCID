@@ -251,7 +251,10 @@ describe('SessionRevocationService', () => {
     });
 
     it('writes one row per revoked project, with its projectId', async () => {
-      mockRepo.findSessionProjectIds.mockResolvedValue(['project-a', 'project-c']);
+      mockRepo.findSessionProjectIds.mockResolvedValue([
+        'project-a',
+        'project-c',
+      ]);
       mockAccess.check.mockResolvedValue({
         ok: false,
         reason: 'insufficient_roles',
@@ -259,7 +262,9 @@ describe('SessionRevocationService', () => {
       mockRepo.deleteSessionsForProject.mockImplementation(
         (_memberId: string, projectId: string) =>
           Promise.resolve(
-            projectId === 'project-a' ? [{ id: 's1' }] : [{ id: 's2' }, { id: 's3' }],
+            projectId === 'project-a'
+              ? [{ id: 's1' }]
+              : [{ id: 's2' }, { id: 's3' }],
           ),
       );
 
