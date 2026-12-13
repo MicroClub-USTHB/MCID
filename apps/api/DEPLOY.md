@@ -50,6 +50,13 @@ to resolve the image host:
    - `WEBHOOK_ENCRYPTION_KEY` (64 hex characters, `openssl rand -hex 32`).
    - `INBOUND_WEBHOOK_ENCRYPTION_KEY` (64 hex characters, a separate
      `openssl rand -hex 32`; the API refuses to boot in production without it).
+   - `SIGNING_MASTER_KEY` (32 random bytes in base64, `openssl rand -base64 32`).
+     It seals the private halves of the keys MCID signs tokens with, and the
+     API refuses to boot in production without it. Keep it: changing it makes
+     every sealed key unusable, so signing fails until a root admin withdraws
+     every published key and a new key, sealed under the new master key, takes
+     over. Tokens signed with the old keys then stop verifying. See "Token
+     signing keys" in the operations docs.
    - `MAX_WEBHOOKS_PER_PROJECT` (optional, defaults to `10`).
    - `BASE_URL`, `CORS_ORIGINS`, `ADMIN_FRONTEND_URL`.
    - `THROTTLER_TTL_MS`, `THROTTLER_LIMIT` (optional).
@@ -109,7 +116,10 @@ project name and therefore new, empty `pg_data` / `redis_data` volumes.
 1. Open the existing app → **General** → set **Compose Path** to
    `./apps/api/docker-compose.prod.yml`.
 2. Add `WEBHOOK_ENCRYPTION_KEY` and `INBOUND_WEBHOOK_ENCRYPTION_KEY` to the
-   env panel if missing (two different `openssl rand -hex 32` values).
+   env panel if missing (two different `openssl rand -hex 32` values), and
+   `SIGNING_MASTER_KEY` if missing (`openssl rand -base64 32`). If the stack
+   already has a `SIGNING_MASTER_KEY`, keep the same value: a new one makes the
+   existing signing keys unusable.
 3. Deploy, then restart the stack once and confirm the API comes back healthy
    (proves the migrations re-apply cleanly).
 
