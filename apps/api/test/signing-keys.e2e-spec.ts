@@ -1,9 +1,18 @@
 import { INestApplication } from '@nestjs/common';
+import { eq } from 'drizzle-orm';
 import request from 'supertest';
-import { signingKeys } from '../src/database/entities';
+import { auditLogs, signingKeys } from '../src/database/entities';
 import { KeysService } from '../src/modules/keys/keys.service';
 import { createTestApp } from './helpers/create-app';
-import { clearAllTables, closeTestDb, getTestDb, TestDb } from './helpers/db';
+import {
+  AdminContext,
+  clearAllTables,
+  closeTestDb,
+  getTestDb,
+  seedAdminContext,
+  seedNonRootMember,
+  TestDb,
+} from './helpers/db';
 
 const describeIf = process.env.DATABASE_URL ? describe : describe.skip;
 
@@ -11,6 +20,7 @@ describeIf('signing keys, JWKS and discovery (e2e)', () => {
   let app: INestApplication;
   let db: TestDb;
   let keys: KeysService;
+  let admin: AdminContext;
 
   const http = () => request(app.getHttpServer());
 
@@ -27,6 +37,7 @@ describeIf('signing keys, JWKS and discovery (e2e)', () => {
 
   beforeEach(async () => {
     await clearAllTables(db);
+    admin = await seedAdminContext(db);
   });
 
   describe('GET /api/oauth/jwks', () => {
@@ -89,6 +100,94 @@ describeIf('signing keys, JWKS and discovery (e2e)', () => {
       const signer = await keys.getSigner();
       const res = await http().get('/api/oauth/jwks').expect(200);
       expect(signer?.kid).toBe(res.body.keys[0].kid);
+    });
+  });
+
+  describe('admin: GET /api/admin/signing-keys', () => {
+    it('lists the keys for root, without private material', async () => {
+      const { created } = await keys.runSchedule();
+      const res = await http()
+        .get('/api/admin/signing-keys')
+        .set('Authorization', `Bearer ${admin.bearerToken}`)
+        .expect(200);
+      expect(res.body).toEqual([
+        expect.objectContaining({
+          kid: created,
+          alg: 'ES256',
+          status: 'signing',
+          unpublishAt: null,
+        }),
+      ]);
+      expect(JSON.stringify(res.body)).not.toContain('v1.');
+    });
+
+    it('refuses a member who is not root', async () => {
+      const member = await seedNonRootMember(db, admin.serverId);
+      await http()
+        .get('/api/admin/signing-keys')
+        .set('Authorization', `Bearer ${member.bearerToken}`)
+        .expect(403);
+    });
+
+    it('refuses a request without a session', async () => {
+      await http().get('/api/admin/signing-keys').expect(401);
+    });
+  });
+
+  describe('admin: POST /api/admin/signing-keys/:kid/withdraw', () => {
+    it('takes the key out of the JWKS at once, a new key signs, and it is audited', async () => {
+      const { created: leaked } = await keys.runSchedule();
+
+      const res = await http()
+        .post(`/api/admin/signing-keys/${leaked}/withdraw`)
+        .set('Authorization', `Bearer ${admin.bearerToken}`)
+        .expect(200);
+      expect(res.body.withdrawn).toBe(leaked);
+      expect(res.body.signer).toEqual(expect.any(String));
+      expect(res.body.signer).not.toBe(leaked);
+
+      const jwks = await http().get('/api/oauth/jwks').expect(200);
+      expect(jwks.body.keys.map((k: { kid: string }) => k.kid)).toEqual([
+        res.body.signer,
+      ]);
+      expect((await keys.getSigner())?.kid).toBe(res.body.signer);
+
+      // The audit row is written without blocking the response.
+      let rows: (typeof auditLogs.$inferSelect)[] = [];
+      for (let i = 0; i < 20 && rows.length === 0; i++) {
+        rows = await db
+          .select()
+          .from(auditLogs)
+          .where(eq(auditLogs.action, 'signing_key_withdrawn'));
+        if (rows.length === 0) await new Promise((r) => setTimeout(r, 50));
+      }
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        actorId: admin.memberId,
+        actionType: 'access',
+        entityType: 'signing_key',
+        entityId: leaked,
+        severity: 'warning',
+      });
+    });
+
+    it('answers 404 for a kid that is not published', async () => {
+      await keys.runSchedule();
+      await http()
+        .post('/api/admin/signing-keys/not-a-key/withdraw')
+        .set('Authorization', `Bearer ${admin.bearerToken}`)
+        .expect(404);
+    });
+
+    it('refuses a member who is not root', async () => {
+      const { created } = await keys.runSchedule();
+      const member = await seedNonRootMember(db, admin.serverId);
+      await http()
+        .post(`/api/admin/signing-keys/${created}/withdraw`)
+        .set('Authorization', `Bearer ${member.bearerToken}`)
+        .expect(403);
+      const jwks = await http().get('/api/oauth/jwks').expect(200);
+      expect(jwks.body.keys).toHaveLength(1);
     });
   });
 });

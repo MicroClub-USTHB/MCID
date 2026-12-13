@@ -38,6 +38,7 @@ describe('buildOpenApiDocument', () => {
     expect(groups).toEqual([
       'Admin Access',
       'Admin Settings',
+      'Admin Signing Keys',
       'Audit',
       'Authentication',
       'Authentication (SSO)',

@@ -51,3 +51,45 @@ export class OpenIdConfigurationDto {
   })
   jwks_uri!: string;
 }
+
+export class SigningKeySummaryDto {
+  @ApiProperty({ description: 'Key ID' })
+  kid!: string;
+
+  @ApiProperty({ enum: ['ES256'] })
+  alg!: string;
+
+  @ApiProperty({
+    enum: ['pending', 'signing', 'retiring', 'unpublished'],
+    description:
+      '`pending`: published, signs later. `signing`: signs now. `retiring`: published, no longer signs. `unpublished`: out of the JWKS (retired or withdrawn).',
+  })
+  status!: 'pending' | 'signing' | 'retiring' | 'unpublished';
+
+  @ApiProperty({ format: 'date-time', description: 'When it starts signing' })
+  signFrom!: string;
+
+  @ApiProperty({
+    format: 'date-time',
+    nullable: true,
+    type: String,
+    description: 'When it leaves the JWKS; null while no date is set',
+  })
+  unpublishAt!: string | null;
+
+  @ApiProperty({ format: 'date-time' })
+  createdAt!: string;
+}
+
+export class WithdrawSigningKeyResponseDto {
+  @ApiProperty({ description: 'The key taken out of the JWKS' })
+  withdrawn!: string;
+
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description:
+      'The key that signs from now on; null only when SIGNING_MASTER_KEY is not set',
+  })
+  signer!: string | null;
+}

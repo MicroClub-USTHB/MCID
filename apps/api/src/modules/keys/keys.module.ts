@@ -1,5 +1,6 @@
 import { Module, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module';
+import { AdminSigningKeysController } from './admin-signing-keys.controller';
 import { KeysController } from './keys.controller';
 import { KeysRepository } from './keys.repository';
 import { KeysService } from './keys.service';
@@ -10,7 +11,7 @@ import { KeysService } from './keys.service';
  */
 @Module({
   imports: [AuditModule],
-  controllers: [KeysController],
+  controllers: [KeysController, AdminSigningKeysController],
   providers: [KeysService, KeysRepository],
   exports: [KeysService],
 })
