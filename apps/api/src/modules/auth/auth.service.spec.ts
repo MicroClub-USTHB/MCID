@@ -1016,5 +1016,69 @@ describe('AuthService', () => {
         expect.anything(),
       );
     });
+
+    it('checks access inside the transaction, passing tx to mayUse', async () => {
+      mockCallbackCodeRepo.consumeValid.mockResolvedValue({
+        clientId: 'p1',
+        memberId: 'u1',
+        serverId: 's1',
+      });
+      mockSessionIssuanceService.issueSession.mockResolvedValue({
+        token: 'new-issued-token',
+        refreshToken: 'new-refresh-token',
+        expiresAt: new Date(),
+        session: { id: 'sess-1' },
+      });
+      mockMemberRepo.findById.mockResolvedValue({ id: 'u1', username: 'alice' });
+      mockMemberRepo.getMemberRolesInServer.mockResolvedValue([]);
+
+      await service.exchangeCodeForToken('p1', 'good-code', 'http://redir');
+
+      // mockDb.transaction runs the callback with mockDb as tx.
+      expect(mockProjectAccessService.mayUse).toHaveBeenCalledWith(
+        'u1',
+        'p1',
+        's1',
+        mockDb,
+      );
+      expect(
+        mockProjectAccessService.mayUse.mock.invocationCallOrder[0],
+      ).toBeLessThan(
+        mockSessionIssuanceService.issueSession.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('throws the invalid-code error and issues no session when the member lost access', async () => {
+      mockCallbackCodeRepo.consumeValid.mockResolvedValue({
+        clientId: 'p1',
+        memberId: 'u1',
+        serverId: 's1',
+      });
+      mockProjectAccessService.mayUse.mockResolvedValue(false);
+
+      await expect(
+        service.exchangeCodeForToken('p1', 'good-code', 'http://redir'),
+      ).rejects.toThrow(
+        new BadRequestException(
+          'Invalid, used, or expired callback code for this client/redirect_uri',
+        ),
+      );
+      expect(mockSessionIssuanceService.issueSession).not.toHaveBeenCalled();
+      expect(mockMemberRepo.findById).not.toHaveBeenCalled();
+    });
+
+    it('throws and issues no session when the callback code has no serverId', async () => {
+      mockCallbackCodeRepo.consumeValid.mockResolvedValue({
+        clientId: 'p1',
+        memberId: 'u1',
+        serverId: null,
+      });
+
+      await expect(
+        service.exchangeCodeForToken('p1', 'good-code', 'http://redir'),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockProjectAccessService.mayUse).not.toHaveBeenCalled();
+      expect(mockSessionIssuanceService.issueSession).not.toHaveBeenCalled();
+    });
   });
 });

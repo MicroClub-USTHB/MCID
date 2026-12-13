@@ -620,6 +620,23 @@ export class AuthService {
         );
       }
 
+      // The member may have left the server or lost the role since the code
+      // was issued. Same message as an invalid code: reveal nothing. The throw
+      // rolls back consumeValid, but the code stays useless and expires soon.
+      if (
+        !callbackCode.serverId ||
+        !(await this.projectAccess.mayUse(
+          callbackCode.memberId,
+          callbackCode.clientId,
+          callbackCode.serverId,
+          tx,
+        ))
+      ) {
+        throw new BadRequestException(
+          'Invalid, used, or expired callback code for this client/redirect_uri',
+        );
+      }
+
       const { token, refreshToken, expiresAt } =
         await this.sessionIssuanceService.issueSession(
           {
