@@ -693,7 +693,7 @@ describeIf('/api/auth (e2e)', () => {
       // The browser that started the login holds a cookie for its state.
       const loginStateCookie = (
         discordRes.headers['set-cookie'] as unknown as string[]
-      ).find((c: string) => c.startsWith('mcid_login_state='))!;
+      ).find((c: string) => c.startsWith('mcid_login_state_'))!;
       expect(loginStateCookie).toBeTruthy();
 
       // Another browser presenting the same callback URL is refused.

@@ -76,12 +76,14 @@ import {
 type RequestWithProject = Request & { project?: { id: string } };
 
 /**
- * In production the `__Host-` prefix makes browsers refuse a copy planted by
- * a sibling subdomain (it must be `Secure`, have `Path=/` and no `Domain`).
- * Over http in development the prefix is unusable.
+ * Each login gets its own cookie, named after the start of its state's hash,
+ * so logins started at the same time in one browser do not replace each
+ * other's. In production the `__Host-` prefix makes browsers refuse a copy
+ * planted by a sibling subdomain (it must be `Secure`, have `Path=/` and no
+ * `Domain`). Over http in development the prefix is unusable.
  */
 const LOGIN_STATE_COOKIE = 'mcid_login_state';
-const SECURE_LOGIN_STATE_COOKIE = `__Host-${LOGIN_STATE_COOKIE}`;
+const LOGIN_STATE_NAME_HASH_CHARS = 16;
 
 const ANOTHER_BROWSER =
   'This sign-in was started in another browser or has expired. Please sign in again.';
@@ -117,11 +119,20 @@ export class AuthController {
     return this.configService.get<string>('app.nodeEnv') === 'production';
   }
 
-  /** Name and path of the login state cookie, the same to set, read and clear. */
-  private get loginStateCookie(): { name: string; path: string } {
+  /**
+   * The cookie of the login of `state`: its name, value (the state's hash)
+   * and path, the same to set, read and clear.
+   */
+  private loginStateCookie(state: string): {
+    name: string;
+    value: string;
+    path: string;
+  } {
+    const value = hashLoginState(state);
+    const name = `${LOGIN_STATE_COOKIE}_${value.slice(0, LOGIN_STATE_NAME_HASH_CHARS)}`;
     return this.isProduction
-      ? { name: SECURE_LOGIN_STATE_COOKIE, path: '/' }
-      : { name: LOGIN_STATE_COOKIE, path: `/${this.apiPrefix}/auth` };
+      ? { name: `__Host-${name}`, value, path: '/' }
+      : { name, value, path: `/${this.apiPrefix}/auth` };
   }
 
   /**
@@ -131,8 +142,8 @@ export class AuthController {
   private setLoginStateCookie(res: Response, discordUrl: string): void {
     const state = new URL(discordUrl).searchParams.get('state');
     if (!state) return;
-    const { name, path } = this.loginStateCookie;
-    res.cookie(name, hashLoginState(state), {
+    const { name, value, path } = this.loginStateCookie(state);
+    res.cookie(name, value, {
       httpOnly: true,
       sameSite: 'lax',
       secure: this.isProduction,
@@ -142,13 +153,17 @@ export class AuthController {
     });
   }
 
-  /** Whether this browser started the login of `state`. Clears the cookie. */
+  /**
+   * Whether this browser started the login of `state`. Clears that login's
+   * cookie, and only that one.
+   */
   private startedHere(req: Request, res: Response, state: string): boolean {
-    const { name, path } = this.loginStateCookie;
+    if (typeof state !== 'string') return false;
+    const { name, value, path } = this.loginStateCookie(state);
     const held = (req.cookies as Record<string, string> | undefined)?.[name];
     res.clearCookie(name, { path, secure: this.isProduction });
-    if (typeof held !== 'string' || typeof state !== 'string') return false;
-    const expected = Buffer.from(hashLoginState(state));
+    if (typeof held !== 'string') return false;
+    const expected = Buffer.from(value);
     const actual = Buffer.from(held);
     return (
       actual.length === expected.length && timingSafeEqual(actual, expected)

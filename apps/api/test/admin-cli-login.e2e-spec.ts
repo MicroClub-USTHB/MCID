@@ -230,7 +230,7 @@ describe('Admin CLI login (e2e)', () => {
     const state = new URL(res.body.url).searchParams.get('state')!;
     const loginStateCookie = (
       res.headers['set-cookie'] as unknown as string[]
-    ).find((c: string) => c.startsWith('mcid_login_state='))!;
+    ).find((c: string) => c.startsWith('mcid_login_state_'))!;
     mockDiscordConsent([EXECUTIVE_ROLE_ID]);
 
     const cb = await request(app.getHttpServer())

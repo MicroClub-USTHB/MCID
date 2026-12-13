@@ -52,12 +52,17 @@ const mockSessionLifecycleService = {
   revokeSession: jest.fn(),
 };
 
+const hashOf = (state: string) =>
+  createHash('sha256').update(state).digest('hex');
+
+// Each login has its own cookie, named after the start of its state's hash.
+const loginStateCookieName = (state: string, prefix = '') =>
+  `${prefix}mcid_login_state_${hashOf(state).slice(0, 16)}`;
+
 // What the browser that started a login holds for that login's Discord state.
 const browserFor = (state: string) => ({
   headers: {},
-  cookies: {
-    mcid_login_state: createHash('sha256').update(state).digest('hex'),
-  },
+  cookies: { [loginStateCookieName(state)]: hashOf(state) },
 });
 
 const mockRes = () => ({
@@ -456,8 +461,8 @@ describe('AuthController', () => {
       state: string,
     ) =>
       expect(res.cookie).toHaveBeenCalledWith(
-        'mcid_login_state',
-        createHash('sha256').update(state).digest('hex'),
+        loginStateCookieName(state),
+        hashOf(state),
         expect.objectContaining({
           httpOnly: true,
           sameSite: 'lax',
@@ -585,7 +590,8 @@ describe('AuthController', () => {
     );
 
     describe('in production', () => {
-      const SECURE_NAME = '__Host-mcid_login_state';
+      const secureName = (state: string) =>
+        loginStateCookieName(state, '__Host-');
 
       beforeEach(() => {
         const config = (
@@ -612,11 +618,11 @@ describe('AuthController', () => {
         );
 
         const call = res.cookie.mock.calls.find(([name]) =>
-          String(name).endsWith('mcid_login_state'),
+          String(name).includes('mcid_login_state'),
         );
         expect(call).toEqual([
-          SECURE_NAME,
-          createHash('sha256').update('admin-state').digest('hex'),
+          secureName('admin-state'),
+          hashOf('admin-state'),
           expect.objectContaining({
             httpOnly: true,
             sameSite: 'lax',
@@ -652,17 +658,13 @@ describe('AuthController', () => {
           'state456',
           {
             headers: {},
-            cookies: {
-              [SECURE_NAME]: createHash('sha256')
-                .update('state456')
-                .digest('hex'),
-            },
+            cookies: { [secureName('state456')]: hashOf('state456') },
           } as any,
           res as any,
         );
 
         expect(mockAuthService.handleDiscordCallback).toHaveBeenCalled();
-        expect(res.clearCookie).toHaveBeenCalledWith(SECURE_NAME, {
+        expect(res.clearCookie).toHaveBeenCalledWith(secureName('state456'), {
           path: '/',
           secure: true,
         });
@@ -684,9 +686,100 @@ describe('AuthController', () => {
 
       expect(mockAuthService.handleDiscordCallback).toHaveBeenCalled();
       expect(res.clearCookie).toHaveBeenCalledWith(
-        'mcid_login_state',
+        loginStateCookieName('state456'),
         expect.objectContaining({ path: '/api/auth' }),
       );
+    });
+
+    it('refuses a cookie with the right name but the wrong hash', async () => {
+      const res = mockRes();
+
+      await controller.discordCallback(
+        'code123',
+        'state456',
+        {
+          headers: {},
+          cookies: { [loginStateCookieName('state456')]: hashOf('other') },
+        } as any,
+        res as any,
+      );
+
+      expect(mockAuthService.handleDiscordCallback).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+    });
+
+    it('completes two logins started at the same time in one browser', async () => {
+      // A project login in one tab and an admin login in another.
+      mockAuthService.consumeAuthRequest.mockResolvedValue({
+        clientId: 'p1',
+        serverId: 's1',
+        redirectUri: 'http://localhost/callback',
+        state: 'client-state',
+      });
+      mockAuthService.buildDiscordLoginUrl.mockResolvedValue({
+        url: 'https://discord.com/oauth2/authorize?state=project-state',
+      });
+      mockAdminAuthService.buildAdminDiscordLoginUrl.mockResolvedValue({
+        url: 'https://discord.com/oauth2/authorize?state=admin-state',
+      });
+      const startProject = mockRes();
+      const startAdmin = mockRes();
+      await controller.startDiscordAuth(
+        { cookies: { mcid_auth_req: 'req-1' } } as any,
+        startProject as any,
+      );
+      await controller.adminDiscordLogin(
+        {} as any,
+        { headers: { accept: 'text/html' } } as any,
+        startAdmin as any,
+      );
+
+      // The browser's cookie jar after both starts: a later cookie with the
+      // same name would replace the earlier one.
+      const jar: Record<string, string> = {};
+      for (const [name, value] of [
+        ...startProject.cookie.mock.calls,
+        ...startAdmin.cookie.mock.calls,
+      ] as [string, string][]) {
+        jar[name] = value;
+      }
+      const browser = { headers: {}, cookies: jar };
+
+      mockAdminAuthService.hasValidAdminState.mockImplementation(
+        (state: string) => Promise.resolve(state === 'admin-state'),
+      );
+      mockAdminAuthService.findCliRedirect.mockResolvedValue(null);
+      mockAdminAuthService.handleAdminDiscordCallback.mockResolvedValue({
+        token: 'admin-token',
+      });
+      mockAuthService.handleDiscordCallback.mockResolvedValue({
+        url: 'http://localhost/callback?code=abc',
+      });
+      const adminRes = mockRes();
+      const projectRes = mockRes();
+
+      await controller.adminDiscordCallback(
+        'code-a',
+        'admin-state',
+        browser as any,
+        adminRes as any,
+      );
+      await controller.discordCallback(
+        'code-p',
+        'project-state',
+        browser as any,
+        projectRes as any,
+      );
+
+      expect(adminRes.cookie).toHaveBeenCalledWith(
+        'admin_session',
+        'admin-token',
+        expect.anything(),
+      );
+      expect(projectRes.redirect).toHaveBeenCalledWith(
+        'http://localhost/callback?code=abc',
+      );
+      expect(projectRes.status).not.toHaveBeenCalled();
     });
   });
 
