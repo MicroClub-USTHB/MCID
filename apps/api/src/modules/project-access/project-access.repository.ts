@@ -12,38 +12,56 @@ export class ProjectAccessRepository {
 
   async findServer(serverId: string, tx: DrizzleDB = this.db) {
     const [row] = await tx
-      .select({ isActive: schema.servers.isActive, isMain: schema.servers.isMain })
+      .select({
+        isActive: schema.servers.isActive,
+        isMain: schema.servers.isMain,
+      })
       .from(schema.servers)
       .where(eq(schema.servers.id, serverId))
       .limit(1);
     return row ?? null;
   }
 
-  async findMembership(serverId: string, memberId: string, tx: DrizzleDB = this.db) {
+  async findMembership(
+    serverId: string,
+    memberId: string,
+    tx: DrizzleDB = this.db,
+  ) {
     const [row] = await tx
       .select({ isActive: schema.serverMembers.isActive })
       .from(schema.serverMembers)
-      .where(and(
-        eq(schema.serverMembers.serverId, serverId),
-        eq(schema.serverMembers.memberId, memberId),
-      ))
+      .where(
+        and(
+          eq(schema.serverMembers.serverId, serverId),
+          eq(schema.serverMembers.memberId, memberId),
+        ),
+      )
       .limit(1);
     return row ?? null;
   }
 
-  async hasProjectServer(projectId: string, serverId: string, tx: DrizzleDB = this.db) {
+  async hasProjectServer(
+    projectId: string,
+    serverId: string,
+    tx: DrizzleDB = this.db,
+  ) {
     const [row] = await tx
       .select({ projectId: schema.projectServers.projectId })
       .from(schema.projectServers)
-      .where(and(
-        eq(schema.projectServers.projectId, projectId),
-        eq(schema.projectServers.serverId, serverId),
-      ))
+      .where(
+        and(
+          eq(schema.projectServers.projectId, projectId),
+          eq(schema.projectServers.serverId, serverId),
+        ),
+      )
       .limit(1);
     return !!row;
   }
 
-  async findAllowedRoleIds(projectId: string, tx: DrizzleDB = this.db): Promise<string[]> {
+  async findAllowedRoleIds(
+    projectId: string,
+    tx: DrizzleDB = this.db,
+  ): Promise<string[]> {
     const rows = await tx
       .select({ roleId: schema.projectRoles.roleId })
       .from(schema.projectRoles)
@@ -53,15 +71,24 @@ export class ProjectAccessRepository {
 
   /** Même jointure que SsoService.getMemberRoleIdsInServer :
    *  server_member_roles n'a pas de serverId, on filtre via roles.serverId. */
-  async findMemberRoleIdsInServer(memberId: string, serverId: string, tx: DrizzleDB = this.db) {
+  async findMemberRoleIdsInServer(
+    memberId: string,
+    serverId: string,
+    tx: DrizzleDB = this.db,
+  ) {
     const rows = await tx
       .select({ roleId: schema.serverMemberRoles.roleId })
       .from(schema.serverMemberRoles)
-      .innerJoin(schema.roles, eq(schema.serverMemberRoles.roleId, schema.roles.id))
-      .where(and(
-        eq(schema.serverMemberRoles.memberId, memberId),
-        eq(schema.roles.serverId, serverId),
-      ));
+      .innerJoin(
+        schema.roles,
+        eq(schema.serverMemberRoles.roleId, schema.roles.id),
+      )
+      .where(
+        and(
+          eq(schema.serverMemberRoles.memberId, memberId),
+          eq(schema.roles.serverId, serverId),
+        ),
+      );
     return rows.map((r) => r.roleId);
   }
 }
