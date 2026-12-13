@@ -8834,7 +8834,7 @@
             "description": "Invalid request body (e.g. empty refresh token)."
           },
           "401": {
-            "description": "Invalid/expired session token or refresh token."
+            "description": "Invalid/expired session token or refresh token. For a project session, also returned when the member has left the server or lost the role the project requires: the session is then deleted instead of rotated, and the member must log in again."
           },
           "429": {
             "description": "Too many refresh requests - retry after a short delay."
@@ -8881,7 +8881,7 @@
             "description": "Invalid request body (e.g. empty token)."
           },
           "401": {
-            "description": "Invalid or expired session token."
+            "description": "Invalid or expired session token. Also returned when the member has left the server or lost the role the project requires: the session is then deleted, and the member must log in again."
           },
           "429": {
             "description": "Too many validation requests — retry after a short delay."

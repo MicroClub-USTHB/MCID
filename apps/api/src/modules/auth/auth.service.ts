@@ -23,6 +23,9 @@ import { DiscordIdentityService } from './services/discord-identity.service';
 import { SessionIssuanceService } from './services/session-issuance.service';
 import type { ClientInfo } from '../../common/utils/client-info.util';
 import { toAuthMemberResponse } from './dto/response.dto';
+import { ProjectAccessService } from '../project-access/project-access.service';
+import { toRevocationReason } from '../project-access/revocation-reason';
+import { AuditService } from '../audit/audit.service';
 
 /** A failed authorize check; `redirectUri` is set only once it has been validated. */
 export type AuthorizeFailure = {
@@ -33,6 +36,14 @@ export type AuthorizeFailure = {
   state: string;
 };
 
+/** Description sent with each SSO authorize denial, keyed by error code. */
+const SSO_DENIAL_DESCRIPTIONS = {
+  not_in_server: 'You must be a member of the required Discord server',
+  insufficient_roles:
+    'You do not have the required roles to access this platform',
+  access_denied: 'Project does not have access to this server',
+} as const;
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -42,7 +53,6 @@ export class AuthService {
   private readonly oauthStateTtlSec: number;
   private readonly callbackCodeTtlSec: number;
   private readonly sessionTtlSec: number;
-
   constructor(
     private readonly sessionRepository: SessionRepository,
     private readonly memberRepository: MemberRepository,
@@ -56,6 +66,8 @@ export class AuthService {
     private readonly discordService: DiscordService,
     private readonly discordIdentityService: DiscordIdentityService,
     private readonly sessionIssuanceService: SessionIssuanceService,
+    private readonly projectAccess: ProjectAccessService,
+    private readonly auditService: AuditService,
     @Inject(DRIZZLE) private readonly db: DrizzleDB,
   ) {
     this.discordClientId = this.configService.get<string>('discord.clientId')!;
@@ -309,8 +321,9 @@ export class AuthService {
    * jump straight to the project-access checks + callback-code issuance.
    *
    * Reuses the same validations as `authorize()` for the project/redirect/
-   * server tuple, plus a role check against the member's already-synced
-   * Discord roles in that server.
+   * server tuple, plus the single project access rule
+   * (`ProjectAccessService.check`): server active, member active in it,
+   * project-server access, allowed roles.
    */
   async authorizeWithSso(
     memberId: string,
@@ -318,7 +331,6 @@ export class AuthService {
     redirectUri: string,
     serverId: string,
     clientState: string,
-    memberRoleIds: string[],
   ): Promise<{ ok: true; url: string } | AuthorizeFailure> {
     const checked = await this.validateClientRequest(
       clientId,
@@ -328,18 +340,22 @@ export class AuthService {
     );
     if (!checked.ok) return checked;
 
-    const accessResult = await this.checkProjectRoleAccess(
+    const access = await this.projectAccess.check(
+      memberId,
       checked.projectId,
-      memberRoleIds,
-      redirectUri,
-      clientState,
+      serverId,
     );
-    if (!accessResult.ok) {
+    if (!access.ok) {
+      const error =
+        access.reason === 'not_in_server'
+          ? 'not_in_server'
+          : access.reason === 'insufficient_roles'
+            ? 'insufficient_roles'
+            : 'access_denied'; // server_inactive, no_server_access
       return {
         ok: false,
-        error: 'insufficient_roles',
-        description:
-          'You do not have the required roles to access this platform',
+        error,
+        description: SSO_DENIAL_DESCRIPTIONS[error],
         redirectUri,
         state: clientState,
       };
@@ -607,6 +623,23 @@ export class AuthService {
         );
       }
 
+      // The member may have left the server or lost the role since the code
+      // was issued. Same message as an invalid code: reveal nothing. The throw
+      // rolls back consumeValid, but the code stays useless and expires soon.
+      if (
+        !callbackCode.serverId ||
+        !(await this.projectAccess.mayUse(
+          callbackCode.memberId,
+          callbackCode.clientId,
+          callbackCode.serverId,
+          tx,
+        ))
+      ) {
+        throw new BadRequestException(
+          'Invalid, used, or expired callback code for this client/redirect_uri',
+        );
+      }
+
       const { token, refreshToken, expiresAt } =
         await this.sessionIssuanceService.issueSession(
           {
@@ -671,7 +704,33 @@ export class AuthService {
     if (!session.member) {
       throw new UnauthorizedException('Invalid session');
     }
-
+    // A project session without serverId should not exist: refuse it (fail
+    // closed) without calling check.
+    const access = session.serverId
+      ? await this.projectAccess.check(
+          session.memberId,
+          projectId,
+          session.serverId,
+        )
+      : null;
+    if (!access || !access.ok) {
+      await this.sessionRepository.deleteByToken(token, projectId);
+      this.auditService.logAction({
+        actionType: 'auth',
+        action: 'sessions_revoked',
+        entityType: 'member',
+        entityId: session.memberId,
+        severity: 'info',
+        details: {
+          reason: access ? toRevocationReason(access.reason) : 'access_removed',
+          trigger: 'validate',
+          projectId,
+          serverId: session.serverId,
+          count: 1,
+        },
+      });
+      throw new UnauthorizedException('Invalid session');
+    }
     const roles = session.serverId
       ? await this.memberRepository.getMemberRolesInServer(
           session.memberId,
