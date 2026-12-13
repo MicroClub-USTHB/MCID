@@ -15,6 +15,7 @@ import { DRIZZLE } from '../../database/database.module';
 import { DiscordIdentityService } from './services/discord-identity.service';
 import { SessionIssuanceService } from './services/session-issuance.service';
 import { ProjectAccessService } from '../project-access/project-access.service';
+import { AuditService } from '../audit/audit.service';
 
 // ── Mocks ─────────────────────────────────────────────────────────────────
 
@@ -94,6 +95,10 @@ const mockProjectAccessService = {
   mayUse: jest.fn(),
   check: jest.fn(),
 };
+
+const mockAuditService = {
+  logAction: jest.fn(),
+};
 const mockConfig = {
   get: jest.fn((key: string) => {
     const map: Record<string, string | number> = {
@@ -152,12 +157,14 @@ describe('AuthService', () => {
           useValue: mockSessionIssuanceService,
         },
         { provide: ProjectAccessService, useValue: mockProjectAccessService },
+        { provide: AuditService, useValue: mockAuditService },
         { provide: DRIZZLE, useValue: mockDb },
       ],
     }).compile();
     service = module.get(AuthService);
     // Access allowed by default; tests that need a denial override it.
     mockProjectAccessService.mayUse.mockResolvedValue(true);
+    mockProjectAccessService.check.mockResolvedValue({ ok: true });
   });
 
   afterEach(() => {
@@ -412,12 +419,13 @@ describe('AuthService', () => {
       const result = await service.validateSession('valid-token', 'proj-1');
       expect(result.member).toMatchObject({ username: 'alice' });
       expect(result.roles).toHaveLength(1);
-      expect(mockProjectAccessService.mayUse).toHaveBeenCalledWith(
+      expect(mockProjectAccessService.check).toHaveBeenCalledWith(
         'u1',
         'proj-1',
         'guild-1',
       );
       expect(mockSessionRepo.deleteByToken).not.toHaveBeenCalled();
+      expect(mockAuditService.logAction).not.toHaveBeenCalled();
     });
 
     it('rejects and deletes the session when the member lost access', async () => {
@@ -427,12 +435,15 @@ describe('AuthService', () => {
         serverId: 'guild-1',
         member: { id: 'u1', username: 'alice' },
       });
-      mockProjectAccessService.mayUse.mockResolvedValue(false);
+      mockProjectAccessService.check.mockResolvedValue({
+        ok: false,
+        reason: 'not_in_server',
+      });
 
       await expect(
         service.validateSession('valid-token', 'proj-1'),
       ).rejects.toThrow(new UnauthorizedException('Invalid session'));
-      expect(mockProjectAccessService.mayUse).toHaveBeenCalledWith(
+      expect(mockProjectAccessService.check).toHaveBeenCalledWith(
         'u1',
         'proj-1',
         'guild-1',
@@ -444,7 +455,68 @@ describe('AuthService', () => {
       expect(mockMemberRepo.getMemberRolesInServer).not.toHaveBeenCalled();
     });
 
-    it('rejects and deletes a project session without serverId, without calling mayUse', async () => {
+    it.each([
+      ['not_in_server', 'left_server'],
+      ['insufficient_roles', 'lost_role'],
+      ['server_inactive', 'access_removed'],
+      ['no_server_access', 'access_removed'],
+    ])(
+      'audits a %s rejection as sessions_revoked with reason %s',
+      async (denial, reason) => {
+        mockSessionRepo.findByTokenWithMember.mockResolvedValue({
+          memberId: 'u1',
+          expiresAt: new Date(Date.now() + 999_999_999),
+          serverId: 'guild-1',
+          member: { id: 'u1', username: 'alice' },
+        });
+        mockProjectAccessService.check.mockResolvedValue({
+          ok: false,
+          reason: denial,
+        });
+
+        await expect(
+          service.validateSession('valid-token', 'proj-1'),
+        ).rejects.toThrow(UnauthorizedException);
+        expect(mockAuditService.logAction).toHaveBeenCalledWith({
+          actionType: 'auth',
+          action: 'sessions_revoked',
+          entityType: 'member',
+          entityId: 'u1',
+          severity: 'info',
+          details: {
+            reason,
+            trigger: 'validate',
+            projectId: 'proj-1',
+            serverId: 'guild-1',
+            count: 1,
+          },
+        });
+      },
+    );
+
+    it('never puts the session token in the audit row', async () => {
+      mockSessionRepo.findByTokenWithMember.mockResolvedValue({
+        memberId: 'u1',
+        expiresAt: new Date(Date.now() + 999_999_999),
+        serverId: 'guild-1',
+        member: { id: 'u1', username: 'alice' },
+      });
+      mockProjectAccessService.check.mockResolvedValue({
+        ok: false,
+        reason: 'not_in_server',
+      });
+
+      await expect(
+        service.validateSession('secret-session-token', 'proj-1'),
+      ).rejects.toThrow(UnauthorizedException);
+      const [entry] = mockAuditService.logAction.mock.calls[0];
+      expect(JSON.stringify(entry)).not.toContain('secret-session-token');
+      expect(Object.keys(entry.details)).not.toEqual(
+        expect.arrayContaining([expect.stringMatching(/token|hash/i)]),
+      );
+    });
+
+    it('rejects and deletes a project session without serverId, without calling check', async () => {
       mockSessionRepo.findByTokenWithMember.mockResolvedValue({
         memberId: 'u1',
         expiresAt: new Date(Date.now() + 999_999_999),
@@ -455,12 +527,22 @@ describe('AuthService', () => {
       await expect(
         service.validateSession('valid-token', 'proj-1'),
       ).rejects.toThrow(new UnauthorizedException('Invalid session'));
-      expect(mockProjectAccessService.mayUse).not.toHaveBeenCalled();
+      expect(mockProjectAccessService.check).not.toHaveBeenCalled();
       expect(mockSessionRepo.deleteByToken).toHaveBeenCalledWith(
         'valid-token',
         'proj-1',
       );
       expect(mockMemberRepo.getMemberRolesInServer).not.toHaveBeenCalled();
+      expect(mockAuditService.logAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'sessions_revoked',
+          details: expect.objectContaining({
+            reason: 'access_removed',
+            trigger: 'validate',
+            serverId: null,
+          }),
+        }),
+      );
     });
 
     it('does not check access for an expired session', async () => {
@@ -474,7 +556,8 @@ describe('AuthService', () => {
       await expect(
         service.validateSession('exp-token', 'proj-1'),
       ).rejects.toThrow(new UnauthorizedException('Session expired'));
-      expect(mockProjectAccessService.mayUse).not.toHaveBeenCalled();
+      expect(mockProjectAccessService.check).not.toHaveBeenCalled();
+      expect(mockAuditService.logAction).not.toHaveBeenCalled();
     });
 
     it('checks access before reading roles', async () => {
@@ -489,7 +572,7 @@ describe('AuthService', () => {
       await service.validateSession('valid-token', 'proj-1');
 
       expect(
-        mockProjectAccessService.mayUse.mock.invocationCallOrder[0],
+        mockProjectAccessService.check.mock.invocationCallOrder[0],
       ).toBeLessThan(
         mockMemberRepo.getMemberRolesInServer.mock.invocationCallOrder[0],
       );

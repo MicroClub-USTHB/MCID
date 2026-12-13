@@ -24,6 +24,8 @@ import { SessionIssuanceService } from './services/session-issuance.service';
 import type { ClientInfo } from '../../common/utils/client-info.util';
 import { toAuthMemberResponse } from './dto/response.dto';
 import { ProjectAccessService } from '../project-access/project-access.service';
+import { toRevocationReason } from '../project-access/revocation-reason';
+import { AuditService } from '../audit/audit.service';
 
 /** A failed authorize check; `redirectUri` is set only once it has been validated. */
 export type AuthorizeFailure = {
@@ -65,6 +67,7 @@ export class AuthService {
     private readonly discordIdentityService: DiscordIdentityService,
     private readonly sessionIssuanceService: SessionIssuanceService,
     private readonly projectAccess: ProjectAccessService,
+    private readonly auditService: AuditService,
     @Inject(DRIZZLE) private readonly db: DrizzleDB,
   ) {
     this.discordClientId = this.configService.get<string>('discord.clientId')!;
@@ -701,15 +704,31 @@ export class AuthService {
     if (!session.member) {
       throw new UnauthorizedException('Invalid session');
     }
-    if (
-      !session.serverId ||
-      !(await this.projectAccess.mayUse(
-        session.memberId,
-        projectId,
-        session.serverId,
-      ))
-    ) {
+    // A project session without serverId should not exist: refuse it (fail
+    // closed) without calling check.
+    const access = session.serverId
+      ? await this.projectAccess.check(
+          session.memberId,
+          projectId,
+          session.serverId,
+        )
+      : null;
+    if (!access || !access.ok) {
       await this.sessionRepository.deleteByToken(token, projectId);
+      this.auditService.logAction({
+        actionType: 'auth',
+        action: 'sessions_revoked',
+        entityType: 'member',
+        entityId: session.memberId,
+        severity: 'info',
+        details: {
+          reason: access ? toRevocationReason(access.reason) : 'access_removed',
+          trigger: 'validate',
+          projectId,
+          serverId: session.serverId,
+          count: 1,
+        },
+      });
       throw new UnauthorizedException('Invalid session');
     }
     const roles = session.serverId

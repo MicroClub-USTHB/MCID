@@ -2,8 +2,10 @@ import { Inject, Injectable } from '@nestjs/common';
 
 import { DRIZZLE } from '../../database/database.module';
 import type { DrizzleDB } from '../../database/database.module';
+import { AuditService } from '../audit/audit.service';
 import { ProjectAccessRepository } from './project-access.repository';
 import { ProjectAccessService } from './project-access.service';
+import type { RevocationReason } from './revocation-reason';
 
 @Injectable()
 export class SessionRevocationService {
@@ -11,18 +13,19 @@ export class SessionRevocationService {
     private readonly repo: ProjectAccessRepository,
     private readonly access: ProjectAccessService,
     @Inject(DRIZZLE) private readonly db: DrizzleDB,
+    private readonly auditService: AuditService,
   ) {}
 
   /** Supprime les sessions projet du membre liées à ce serveur ;
    *  si c'est le serveur principal, supprime aussi toutes ses SSO.
    *  Modèle : SsoService.logout (une seule transaction).
-   *  `_reason` ne sert qu'à partir de l'audit (étape 4.1). */
+   *  Audit après la transaction, seulement si des sessions ont été supprimées. */
   async revokeForServer(
     memberId: string,
     serverId: string,
-    _reason: 'left_server',
+    reason: 'left_server',
   ): Promise<number> {
-    return this.db.transaction(async (tx) => {
+    const count = await this.db.transaction(async (tx) => {
       const deleted = await this.repo.deleteSessionsForServer(
         memberId,
         serverId,
@@ -34,17 +37,21 @@ export class SessionRevocationService {
       }
       return deleted.length;
     });
+
+    if (count > 0) {
+      this.auditRevocation(memberId, reason, { serverId, count });
+    }
+    return count;
   }
 
   /** Pour chaque projet où le membre a une session sur ce serveur, rejoue
    *  check ; supprime les sessions des projets refusés. Renvoie le détail
-   *  par projet pour l'audit. Les sessions des autres serveurs ne sont
-   *  jamais lues ni supprimées.
-   *  `_reason` ne sert qu'à partir de l'audit (étape 4.1). */
+   *  par projet. Les sessions des autres serveurs ne sont jamais lues ni
+   *  supprimées. Une ligne d'audit par projet révoqué. */
   async revokeWhereNotAllowed(
     memberId: string,
     serverId: string,
-    _reason: 'lost_role',
+    reason: 'lost_role',
   ): Promise<{ projectId: string; count: number }[]> {
     const revoked: { projectId: string; count: number }[] = [];
     const projectIds = await this.repo.findSessionProjectIds(
@@ -61,8 +68,31 @@ export class SessionRevocationService {
       );
       if (deleted.length > 0) {
         revoked.push({ projectId, count: deleted.length });
+        this.auditRevocation(memberId, reason, {
+          serverId,
+          projectId,
+          count: deleted.length,
+        });
       }
     }
     return revoked;
+  }
+
+  /** Severity info: a warning would show up in getAuthFailures. Never put a
+   *  token, token hash or refresh token hash in details. logAction is
+   *  fire-and-forget, so auditing never blocks or fails a revocation. */
+  private auditRevocation(
+    memberId: string,
+    reason: RevocationReason,
+    details: { serverId: string; projectId?: string; count: number },
+  ): void {
+    this.auditService.logAction({
+      actionType: 'auth',
+      action: 'sessions_revoked',
+      entityType: 'member',
+      entityId: memberId,
+      severity: 'info',
+      details: { reason, trigger: 'discord_event', ...details },
+    });
   }
 }
