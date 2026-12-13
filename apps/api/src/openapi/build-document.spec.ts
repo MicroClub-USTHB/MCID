@@ -54,6 +54,7 @@ describe('buildOpenApiDocument', () => {
       'Roles',
       'Scheduled Events',
       'Servers',
+      'Signing Keys',
       'Statistics',
       'Sync',
       'Webhooks',
