@@ -94,6 +94,7 @@ describe('AuthController', () => {
               if (key === 'app.ssoCookieName') return 'mcid_sso';
               if (key === 'app.ssoCookieDomain') return undefined;
               if (key === 'app.ssoTtlSec') return 60;
+              if (key === 'app.oauthStateTtlSec') return 600;
               return 'development';
             },
           },
@@ -498,6 +499,33 @@ describe('AuthController', () => {
 
       expectStateCookie(res, 'admin-state');
       expect(res.redirect).toHaveBeenCalled();
+    });
+
+    it('keeps the cookie as long as the login state lives (app.oauthStateTtlSec)', async () => {
+      const config = (controller as unknown as { configService: ConfigService })
+        .configService;
+      const get = config.get.bind(config);
+      jest
+        .spyOn(config, 'get')
+        .mockImplementation((key: string) =>
+          key === 'app.oauthStateTtlSec' ? 900 : get(key),
+        );
+      mockAdminAuthService.buildAdminDiscordLoginUrl.mockResolvedValue({
+        url: 'https://discord.com/oauth2/authorize?state=admin-state',
+      });
+      const res = mockRes();
+
+      await controller.adminDiscordLogin(
+        {} as any,
+        { headers: { accept: 'text/html' } } as any,
+        res as any,
+      );
+
+      expect(res.cookie).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.any(String),
+        expect.objectContaining({ maxAge: 900 * 1000 }),
+      );
     });
 
     it('discordCallback refuses a project login from another browser', async () => {

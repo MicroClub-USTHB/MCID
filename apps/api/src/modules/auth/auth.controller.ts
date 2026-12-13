@@ -136,7 +136,8 @@ export class AuthController {
       httpOnly: true,
       sameSite: 'lax',
       secure: this.isProduction,
-      maxAge: 10 * 60 * 1000,
+      // Lives as long as a login state (OAUTH_STATE_TTL_SEC, see AuthService).
+      maxAge: this.configService.get<number>('app.oauthStateTtlSec')! * 1000,
       path,
     });
   }
