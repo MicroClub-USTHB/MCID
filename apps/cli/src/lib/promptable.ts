@@ -46,7 +46,6 @@ interface PromptSpec {
   flag: string;
   index?: number;
   attribute?: string;
-  variadic?: boolean;
 }
 
 function kindFor(name: string): Kind {
@@ -54,7 +53,7 @@ function kindFor(name: string): Kind {
 }
 
 function isForbidden(name: string): boolean {
-  return NEVER_PROMPT.has(name);
+  return NEVER_PROMPT.has(name.toLowerCase());
 }
 
 async function choicesFor(kind: Kind, command: Command): Promise<SelectChoice[]> {
@@ -133,7 +132,7 @@ export function enablePromptableArgs(program: Command): void {
       });
 
       for (const option of child.options) {
-        if (!option.mandatory) continue;
+        if (!option.mandatory || option.variadic) continue;
         const name = (option.long ?? option.short ?? '').replace(/^-+/, '');
         if (isForbidden(name)) continue;
         // `mandatory` is "must be supplied"; `required` only means it takes a value.
@@ -142,7 +141,6 @@ export function enablePromptableArgs(program: Command): void {
           kind: kindFor(name),
           flag: option.flags,
           attribute: option.attributeName(),
-          variadic: option.variadic,
         });
       }
 
@@ -162,7 +160,7 @@ export function enablePromptableArgs(program: Command): void {
           spec.index !== undefined
             ? actionCommand.processedArgs[spec.index]
             : (actionCommand.opts() as Record<string, unknown>)[spec.attribute!];
-        if (current !== undefined && current !== '') continue;
+        if (current !== undefined && String(current).trim() !== '') continue;
 
         const value = await promptIfMissing({
           value: current as string | undefined,
@@ -173,14 +171,7 @@ export function enablePromptableArgs(program: Command): void {
         if (spec.index !== undefined) {
           actionCommand.processedArgs[spec.index] = value;
         } else {
-          actionCommand.setOptionValue(
-            spec.attribute!,
-            spec.variadic
-              ? String(value)
-                  .split(/[\s,]+/)
-                  .filter(Boolean)
-              : value,
-          );
+          actionCommand.setOptionValue(spec.attribute!, value);
         }
       }
     } catch (err) {

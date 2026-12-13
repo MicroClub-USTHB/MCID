@@ -249,7 +249,7 @@ export interface PromptIfMissingOptions<T = string> {
   /** Flag shown in the non-TTY usage error, e.g. `--project <project>`. */
   flag: string;
   message: string;
-  /** When given, a searchable picker is used instead of free text. */
+  /** When given, a picker is used instead of free text. */
   choices?: SelectChoice<T>[] | (() => Promise<SelectChoice<T>[]>);
   /** Injectable for tests; defaults to the real readline prompts. */
   deps?: PromptIfMissingDeps;

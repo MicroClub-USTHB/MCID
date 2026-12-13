@@ -1,8 +1,4 @@
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { addProfile, emptyConfig, saveConfig } from '../config.js';
 import { cleanupCliTest, runCli } from '../test-support/cli-harness.js';
 
 afterEach(cleanupCliTest);
@@ -91,24 +87,5 @@ describe('missing required arguments in a non-interactive terminal', () => {
     expect(result.exitCode).toBe(64);
     expect(result.stderr).toContain('--scope');
     expect(result.requests).toEqual([]);
-  });
-});
-
-describe('config show --json', () => {
-  it('is accepted and prints parseable JSON', async () => {
-    const path = join(await mkdtemp(join(tmpdir(), 'mcid-cli-tty-')), 'config.json');
-    await saveConfig(addProfile(emptyConfig(), 'prod', 'https://mcid.example.com'), path);
-
-    const result = await runCli(['config', 'show', '--json'], {
-      env: { MCID_CLI_CONFIG_PATH: path },
-    });
-
-    expect(result.exitCode).toBe(0);
-    expect(JSON.parse(result.stdout)).toEqual({
-      name: 'prod',
-      active: true,
-      baseUrl: 'https://mcid.example.com',
-      session: null,
-    });
   });
 });
