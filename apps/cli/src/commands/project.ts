@@ -313,7 +313,7 @@ export function registerProjectCommand(program: Command): void {
           if (redirectUriError) {
             process.stderr.write(
               `${colors.red('!')} Project was created, but redirect URI setup failed.\n` +
-                `  hint: save the API key below, then retry with \`mcid-cli project redirect-uri add ${project.id} <url>\`\n`,
+                `  hint: save the API key from stdout, then retry with \`mcid-cli project redirect-uri add ${project.id} <url>\`\n`,
             );
           }
 

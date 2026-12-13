@@ -3,7 +3,10 @@ import { access, writeFile } from 'node:fs/promises';
 import { CliError, ExitCode } from '../errors.js';
 import { colors } from './tui.js';
 
-/** Create reports privately; forced overwrites require a private regular file. */
+/**
+ * Writes an exported report owner-only (0600) and refuses to clobber an
+ * existing file unless --force was passed.
+ */
 export async function writeExportFile(path: string, content: string, force = false): Promise<void> {
   if (!force) {
     try {
@@ -215,19 +218,17 @@ function maskSecrets(obj: unknown): void {
     // Only credential-shaped names are secret. A bare `key` is a public
     // identifier in the access catalog and permission DTOs, so it stays.
     const name = k.toLowerCase().replace(/[_-]/g, '');
-    if (
-      name === 'apikey' ||
-      name === 'accesstoken' ||
-      name === 'refreshtoken' ||
-      name === 'sessiontoken' ||
-      name === 'secret' ||
-      name === 'password' ||
-      name.endsWith('secret') ||
-      name.endsWith('token')
-    ) {
-      if (v !== null && v !== undefined) rec[k] = '[REDACTED]';
-    } else if (typeof v === 'object' && v !== null) {
+    if (typeof v === 'object' && v !== null) {
       maskSecrets(v);
+    } else if (
+      (name === 'apikey' ||
+        name === 'password' ||
+        name.endsWith('secret') ||
+        name.endsWith('token')) &&
+      v !== null &&
+      v !== undefined
+    ) {
+      rec[k] = '[REDACTED]';
     }
   }
 }

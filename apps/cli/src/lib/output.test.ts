@@ -90,17 +90,31 @@ describe('JSON secret redaction', () => {
     }
   });
 
-  it('redacts short and nested secret values without exposing prefixes', () => {
+  it('redacts scalar credential values without flattening metadata objects', () => {
     const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     try {
       printJson({
         apiKey: 'tiny',
-        nested: { accessToken: 'long-sensitive-token', secret: { value: 'abc' } },
+        nested: { accessToken: 'long-sensitive-token', secret: 'abc' },
+        discord: {
+          token: { isSet: true, editable: false },
+          clientSecret: { isSet: false, editable: false },
+        },
+        security: {
+          webhookEncryptionKey: { isSet: true, editable: false },
+        },
       });
       const parsed = JSON.parse(String(output.mock.calls[0]?.[0]));
       expect(parsed).toEqual({
         apiKey: '[REDACTED]',
         nested: { accessToken: '[REDACTED]', secret: '[REDACTED]' },
+        discord: {
+          token: { isSet: true, editable: false },
+          clientSecret: { isSet: false, editable: false },
+        },
+        security: {
+          webhookEncryptionKey: { isSet: true, editable: false },
+        },
       });
     } finally {
       output.mockRestore();
