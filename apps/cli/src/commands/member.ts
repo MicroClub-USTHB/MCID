@@ -74,7 +74,11 @@ export function registerMemberCommand(program: Command): void {
       const rawMembers: Record<string, unknown>[] = [];
       for (let current = options.all ? 1 : page; ; current += 1) {
         const params = new URLSearchParams({ page: String(current), limit: String(limit) });
-        if (resolved) params.set('serverId', resolved.id);
+        // Only scope cross-server results when --server was explicitly passed;
+        // without --server, resolved is used solely to resolve --role names.
+        if (resolved && (!options.crossServer || options.server)) {
+          params.set('serverId', resolved.id);
+        }
         if (options.search) params.set('search', options.search);
         if (options.joinedAfter) params.set('joinedAfter', options.joinedAfter);
         for (const roleId of roleIds) params.append('roleId', roleId);

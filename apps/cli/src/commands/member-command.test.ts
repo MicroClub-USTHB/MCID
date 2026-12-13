@@ -230,4 +230,19 @@ describe('member list raw output and cross-server paging', () => {
     expect(result.exitCode).toBe(64);
     expect(result.requests).toHaveLength(0);
   });
+
+  it('resolves --role without restricting --cross-server results to the main server', async () => {
+    const result = await runCli(['member', 'list', '--cross-server', '--role', 'Mods', '--json'], {
+      routes: baseRoutes({
+        'GET /admin/stats/roles': () =>
+          json([{ roleId: '777777777777777777', roleName: 'Mods', memberCount: 12 }]),
+        'GET /admin/members/cross-server': memberPagesRoute(1),
+      }),
+    });
+
+    expect(result.exitCode).toBe(0);
+    const request = result.requests.find((r) => r.path === '/admin/members/cross-server');
+    expect(request?.query['roleId']).toBe('777777777777777777');
+    expect(request?.query['serverId']).toBeUndefined();
+  });
 });
