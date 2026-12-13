@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cleanupCliTest, json, runCli } from '../test-support/cli-harness.js';
@@ -202,5 +203,40 @@ describe('webhook submissions paging', () => {
     expect(result.exitCode).toBe(64);
     expect(result.stderr).toContain('--limit must be at most 200');
     expect(result.requests).toHaveLength(0);
+  });
+
+  it('exports up to 20,000 submissions and aborts without writing when more exist', async () => {
+    const pagedSubmissions = (total: number) => (url: URL) => {
+      const offset = Number(url.searchParams.get('offset') ?? 0);
+      const limit = Number(url.searchParams.get('limit') ?? 200);
+      const count = Math.max(0, Math.min(limit, total - offset));
+      return json({
+        submissions: Array.from({ length: count }, (_, i) => submission(offset + i)),
+        total,
+      });
+    };
+
+    const dir = await mkdtemp(join(tmpdir(), 'mcid-export-limit-'));
+    try {
+      const okTarget = join(dir, 'ok.json');
+      const ok = await runCli(
+        ['webhook', 'submissions', 'export', 'contact-form', '-o', 'json', '--file', okTarget],
+        { routes: baseRoutes({ [`GET ${path}`]: pagedSubmissions(20_000) }) },
+      );
+      expect(ok.exitCode).toBe(0);
+      expect(existsSync(okTarget)).toBe(true);
+      expect(ok.requests.filter((r) => r.path === path)).toHaveLength(100);
+
+      const failTarget = join(dir, 'fail.json');
+      const fail = await runCli(
+        ['webhook', 'submissions', 'export', 'contact-form', '-o', 'json', '--file', failTarget],
+        { routes: baseRoutes({ [`GET ${path}`]: pagedSubmissions(20_001) }) },
+      );
+      expect(fail.exitCode).toBe(2);
+      expect(fail.stderr).toContain('20,000 submission safety limit');
+      expect(existsSync(failTarget)).toBe(false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
