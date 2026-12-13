@@ -958,7 +958,7 @@ describe('AuthService', () => {
   // ── validateSession — no serverId ───────────────────────────────────────
 
   describe('validateSession (no serverId)', () => {
-    it('returns empty roles when session has no serverId', async () => {
+    it('refuses and deletes a project session that has no serverId (fail closed)', async () => {
       const future = new Date(Date.now() + 999_999_999);
       mockSessionRepo.findByTokenWithMember.mockResolvedValue({
         memberId: 'u1',
@@ -967,8 +967,14 @@ describe('AuthService', () => {
         member: { id: 'u1', username: 'alice' },
       });
 
-      const result = await service.validateSession('valid-token', 'proj-1');
-      expect(result.roles).toEqual([]);
+      await expect(
+        service.validateSession('valid-token', 'proj-1'),
+      ).rejects.toThrow(new UnauthorizedException('Invalid session'));
+      expect(mockSessionRepo.deleteByToken).toHaveBeenCalledWith(
+        'valid-token',
+        'proj-1',
+      );
+      expect(mockProjectAccessService.check).not.toHaveBeenCalled();
       expect(mockMemberRepo.getMemberRolesInServer).not.toHaveBeenCalled();
     });
   });
