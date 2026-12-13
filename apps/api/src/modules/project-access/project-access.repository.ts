@@ -1,6 +1,6 @@
 import { Injectable, Inject } from '@nestjs/common';
 
-import { eq, and } from 'drizzle-orm';
+import { eq, and, isNotNull } from 'drizzle-orm';
 
 import { DRIZZLE } from '../../database/database.module';
 import type { DrizzleDB } from '../../database/database.module';
@@ -90,4 +90,42 @@ export class ProjectAccessRepository {
       );
     return rows.map((r) => r.roleId);
   }
+  /** Sessions projet du membre sur ce serveur. Les sessions admin ont
+ *  serverId null, elles ne sont donc jamais touchées. */
+async deleteSessionsForServer(memberId: string, serverId: string, tx: DrizzleDB = this.db) {
+  return tx
+    .delete(schema.sessions)
+    .where(and(eq(schema.sessions.memberId, memberId), eq(schema.sessions.serverId, serverId)))
+    .returning({ id: schema.sessions.id });
+}
+
+async deleteSsoSessionsForMember(memberId: string, tx: DrizzleDB = this.db) {
+  return tx
+    .delete(schema.ssoSessions)
+    .where(eq(schema.ssoSessions.memberId, memberId))
+    .returning({ id: schema.ssoSessions.id });
+}
+
+async findSessionProjectIds(memberId: string, serverId: string, tx: DrizzleDB = this.db) {
+  const rows = await tx
+    .selectDistinct({ projectId: schema.sessions.projectId })
+    .from(schema.sessions)
+    .where(and(
+      eq(schema.sessions.memberId, memberId),
+      eq(schema.sessions.serverId, serverId),
+      isNotNull(schema.sessions.projectId),
+    ));
+  return rows.map((r) => r.projectId!);
+}
+
+async deleteSessionsForProject(memberId: string, projectId: string, serverId: string, tx: DrizzleDB = this.db) {
+  return tx
+    .delete(schema.sessions)
+    .where(and(
+      eq(schema.sessions.memberId, memberId),
+      eq(schema.sessions.projectId, projectId),
+      eq(schema.sessions.serverId, serverId),
+    ))
+    .returning({ id: schema.sessions.id });
+}
 }
