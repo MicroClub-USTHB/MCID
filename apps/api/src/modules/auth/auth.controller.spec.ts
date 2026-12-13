@@ -691,6 +691,34 @@ describe('AuthController', () => {
       );
     });
 
+    it('adminDiscordCallback completes a browser admin login and clears its cookie', async () => {
+      mockAdminAuthService.findCliRedirect.mockResolvedValue(null);
+      mockAdminAuthService.handleAdminDiscordCallback.mockResolvedValue({
+        token: 'admin-token',
+      });
+      const res = mockRes();
+
+      await controller.adminDiscordCallback(
+        'code123',
+        'admin-state',
+        browserFor('admin-state') as any,
+        res as any,
+      );
+
+      expect(
+        mockAdminAuthService.handleAdminDiscordCallback,
+      ).toHaveBeenCalledWith('code123', 'admin-state', expect.anything());
+      expect(res.cookie).toHaveBeenCalledWith(
+        'admin_session',
+        'admin-token',
+        expect.objectContaining({ httpOnly: true }),
+      );
+      expect(res.clearCookie).toHaveBeenCalledWith(
+        loginStateCookieName('admin-state'),
+        expect.objectContaining({ path: '/api/auth' }),
+      );
+    });
+
     it('refuses a cookie with the right name but the wrong hash', async () => {
       const res = mockRes();
 

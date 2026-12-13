@@ -737,6 +737,67 @@ describeIf('/api/auth (e2e)', () => {
     });
   });
 
+  // ─── GET /api/auth/admin/discord/callback ────────────────────
+  // An admin state lands on either callback route.
+
+  describe.each([
+    '/api/auth/admin/discord/callback',
+    '/api/auth/discord/callback',
+  ])('admin login through %s', (callbackPath) => {
+    const startAdminLogin = async () => {
+      const res = await request(app.getHttpServer())
+        .get('/api/auth/admin/discord')
+        .set('Accept', 'text/html')
+        .expect(302);
+      const state = new URL(res.headers.location).searchParams.get('state')!;
+      const loginStateCookie = (
+        res.headers['set-cookie'] as unknown as string[]
+      ).find((c: string) => c.startsWith('mcid_login_state_'))!;
+      expect(loginStateCookie).toBeTruthy();
+      return { state, cookieName: loginStateCookie.split('=')[0] };
+    };
+
+    // Refused before MCID talks to Discord: the token exchange stays unused.
+    const expectRefused = (res: request.Response, discord: nock.Scope) => {
+      expect(
+        new URL(res.headers.location, 'http://x').searchParams.get('error'),
+      ).toBe(
+        'This sign-in was started in another browser or has expired. Please sign in again.',
+      );
+      expect(String(res.headers['set-cookie'] ?? '')).not.toContain(
+        'admin_session=',
+      );
+      expect(discord.isDone()).toBe(false);
+    };
+
+    it('refuses a browser without the login state cookie', async () => {
+      const { state } = await startAdminLogin();
+      nock.cleanAll();
+      const discord = mockDiscordToken();
+
+      const res = await request(app.getHttpServer())
+        .get(callbackPath)
+        .query({ code: 'discord-admin-code-e2e', state })
+        .expect(302);
+
+      expectRefused(res, discord);
+    });
+
+    it('refuses a browser whose login state cookie does not match', async () => {
+      const { state, cookieName } = await startAdminLogin();
+      nock.cleanAll();
+      const discord = mockDiscordToken();
+
+      const res = await request(app.getHttpServer())
+        .get(callbackPath)
+        .set('Cookie', `${cookieName}=${'0'.repeat(64)}`)
+        .query({ code: 'discord-admin-code-e2e', state })
+        .expect(302);
+
+      expectRefused(res, discord);
+    });
+  });
+
   // ─── GET /api/auth/admin/discord ─────────────────────────────
 
   describe('GET /api/auth/admin/discord', () => {
