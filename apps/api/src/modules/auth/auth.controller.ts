@@ -579,18 +579,12 @@ export class AuthController {
     const resolved = await this.ssoService.resolveSession(ssoToken);
 
     if (resolved) {
-      const roleIds = await this.ssoService.getMemberRoleIdsInServer(
-        resolved.member.id,
-        dto.server_id,
-      );
-
       const result = await this.authService.authorizeWithSso(
         resolved.member.id,
         dto.client_id,
         dto.redirect_uri,
         dto.server_id,
         dto.state,
-        roleIds,
       );
 
       if (result.ok) {

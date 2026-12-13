@@ -92,6 +92,7 @@ const mockSessionIssuanceService = {
 
 const mockProjectAccessService = {
   mayUse: jest.fn(),
+  check: jest.fn(),
 };
 const mockConfig = {
   get: jest.fn((key: string) => {
@@ -492,6 +493,122 @@ describe('AuthService', () => {
       ).toBeLessThan(
         mockMemberRepo.getMemberRolesInServer.mock.invocationCallOrder[0],
       );
+    });
+  });
+
+  // ── authorizeWithSso ───────────────────────────────────────────────────
+
+  describe('authorizeWithSso', () => {
+    const callAuthorizeWithSso = () =>
+      service.authorizeWithSso(
+        'm1',
+        'proj-1',
+        'http://localhost/cb',
+        's1',
+        'csrf-state',
+      );
+
+    beforeEach(() => {
+      mockProjectsRepo.findOne.mockResolvedValue(fakeProject());
+      mockProjectsRepo.isRedirectUriAllowed.mockResolvedValue(true);
+      mockProjectsRepo.hasServerAccess.mockResolvedValue(true);
+      mockCallbackCodeRepo.create.mockResolvedValue(undefined);
+    });
+
+    it('answers not_in_server when the member is no longer active in the server', async () => {
+      mockProjectAccessService.check.mockResolvedValue({
+        ok: false,
+        reason: 'not_in_server',
+      });
+
+      const result = await callAuthorizeWithSso();
+
+      expect(result).toEqual({
+        ok: false,
+        error: 'not_in_server',
+        description: 'You must be a member of the required Discord server',
+        redirectUri: 'http://localhost/cb',
+        state: 'csrf-state',
+      });
+      expect(mockCallbackCodeRepo.create).not.toHaveBeenCalled();
+    });
+
+    it('answers insufficient_roles when the member lacks an allowed role', async () => {
+      mockProjectAccessService.check.mockResolvedValue({
+        ok: false,
+        reason: 'insufficient_roles',
+      });
+
+      const result = await callAuthorizeWithSso();
+
+      expect(result).toMatchObject({
+        ok: false,
+        error: 'insufficient_roles',
+        description:
+          'You do not have the required roles to access this platform',
+      });
+      expect(mockCallbackCodeRepo.create).not.toHaveBeenCalled();
+    });
+
+    it('answers access_denied when the server is inactive', async () => {
+      mockProjectAccessService.check.mockResolvedValue({
+        ok: false,
+        reason: 'server_inactive',
+      });
+
+      const result = await callAuthorizeWithSso();
+
+      expect(result).toMatchObject({
+        ok: false,
+        error: 'access_denied',
+        description: 'Project does not have access to this server',
+      });
+      expect(mockCallbackCodeRepo.create).not.toHaveBeenCalled();
+    });
+
+    it('answers access_denied when check reports no_server_access', async () => {
+      mockProjectAccessService.check.mockResolvedValue({
+        ok: false,
+        reason: 'no_server_access',
+      });
+
+      const result = await callAuthorizeWithSso();
+
+      expect(result).toMatchObject({ ok: false, error: 'access_denied' });
+      expect(mockCallbackCodeRepo.create).not.toHaveBeenCalled();
+    });
+
+    it('issues a callback code when access is allowed', async () => {
+      mockProjectAccessService.check.mockResolvedValue({ ok: true });
+
+      const result = await callAuthorizeWithSso();
+
+      expect(mockProjectAccessService.check).toHaveBeenCalledWith(
+        'm1',
+        'proj-1',
+        's1',
+      );
+      expect(result.ok).toBe(true);
+      const url = new URL((result as { ok: true; url: string }).url);
+      expect(url.origin + url.pathname).toBe('http://localhost/cb');
+      expect(url.searchParams.get('code')).toMatch(/^[0-9a-f]{64}$/);
+      expect(url.searchParams.get('state')).toBe('csrf-state');
+      expect(mockCallbackCodeRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clientId: 'proj-1',
+          memberId: 'm1',
+          serverId: 's1',
+        }),
+      );
+    });
+
+    it('does not check member access when the client request is invalid', async () => {
+      mockProjectsRepo.findOne.mockResolvedValue(null);
+
+      const result = await callAuthorizeWithSso();
+
+      expect(result).toMatchObject({ ok: false, error: 'invalid_client' });
+      expect(mockProjectAccessService.check).not.toHaveBeenCalled();
     });
   });
 

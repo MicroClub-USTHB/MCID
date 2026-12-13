@@ -69,8 +69,7 @@ export class ProjectAccessRepository {
     return rows.map((r) => r.roleId);
   }
 
-  /** Même jointure que SsoService.getMemberRoleIdsInServer :
-   *  server_member_roles n'a pas de serverId, on filtre via roles.serverId. */
+  /** server_member_roles n'a pas de serverId : on filtre via roles.serverId. */
   async findMemberRoleIdsInServer(
     memberId: string,
     serverId: string,
