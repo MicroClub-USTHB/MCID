@@ -1,5 +1,6 @@
 import { constants } from 'node:fs';
-import { lstat, open } from 'node:fs/promises';
+import { lstat, open, stat } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { Command } from 'commander';
 import { CliError, ExitCode, exitWithError } from '../errors.js';
 import {
@@ -63,20 +64,41 @@ interface EnvDestination {
 
 /** Check before project creation so a predictable file error cannot strand a key. */
 async function inspectEnvDestination(path: string, force: boolean): Promise<EnvDestination> {
-  let stat;
+  let fileStat;
   try {
-    stat = await lstat(path);
+    fileStat = await lstat(path);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { exists: false, content: '' };
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      let parentStat;
+      try {
+        parentStat = await stat(dirname(path));
+      } catch (parentError) {
+        const code = (parentError as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT' || code === 'ENOTDIR') {
+          throw new CliError(
+            `Environment output directory "${dirname(path)}" does not exist`,
+            ExitCode.Rejected,
+          );
+        }
+        throw parentError;
+      }
+      if (!parentStat.isDirectory()) {
+        throw new CliError(
+          `Environment output parent "${dirname(path)}" is not a directory`,
+          ExitCode.Rejected,
+        );
+      }
+      return { exists: false, content: '' };
+    }
     throw error;
   }
-  if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) {
+  if (!fileStat.isFile() || fileStat.isSymbolicLink() || fileStat.nlink !== 1) {
     throw new CliError(
       'Environment output must be a regular file with no additional hard links',
       ExitCode.Rejected,
     );
   }
-  if (process.platform !== 'win32' && (stat.mode & 0o777) !== 0o600) {
+  if (process.platform !== 'win32' && (fileStat.mode & 0o777) !== 0o600) {
     throw new CliError(
       'Existing environment file must have mode 0600 before it can receive a key',
       ExitCode.Rejected,
@@ -88,8 +110,8 @@ async function inspectEnvDestination(path: string, force: boolean): Promise<EnvD
     if (
       !opened.isFile() ||
       opened.nlink !== 1 ||
-      opened.ino !== stat.ino ||
-      opened.dev !== stat.dev ||
+      opened.ino !== fileStat.ino ||
+      opened.dev !== fileStat.dev ||
       (process.platform !== 'win32' && (opened.mode & 0o777) !== 0o600)
     ) {
       throw new CliError('Environment file changed during validation', ExitCode.Rejected);
