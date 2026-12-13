@@ -275,14 +275,14 @@ export function registerSyncCommand(program: Command): void {
       ) => {
         try {
           const format = listOutputFormat(options);
-          const client = await getClient(options.profile);
-          const resolved = await resolveServer(client, options.server);
           const limit = positiveInt(options.limit, 30, '--limit', 100);
           const page = positiveInt(options.page, 1, '--page');
           const start = options.all ? 0 : (page - 1) * limit;
           if (!Number.isSafeInteger(start)) {
             throw new CliError('Requested page is too large', ExitCode.Usage);
           }
+          const client = await getClient(options.profile);
+          const resolved = await resolveServer(client, options.server);
           const rawLogs: Record<string, unknown>[] = [];
           let total = 0;
           for (;;) {
