@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/.well-known/openid-configuration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the discovery document
+         * @description OpenID Connect Discovery: the issuer and where its keys are. It lists only what MCID serves today; the authorization, token and userinfo endpoints are added as they ship. Public, no credentials.
+         */
+        get: operations["KeysController_discovery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/access/catalog": {
         parameters: {
             query?: never;
@@ -841,6 +861,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/signing-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the signing keys
+         * @description Every key, oldest first, with its stage. Never includes private key material.
+         */
+        get: operations["AdminSigningKeysController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/signing-keys/{kid}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw a signing key
+         * @description Takes the key out of the JWKS at once, so tokens it signed stop verifying once projects refetch the JWKS. If it was signing, the next key signs from now on, or a new one is created. Audited as `access` / `signing_key_withdrawn`.
+         */
+        post: operations["AdminSigningKeysController_withdraw"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/stats/cross-server": {
         parameters: {
             query?: never;
@@ -1624,6 +1684,26 @@ export interface paths {
          * @description Validated against the webhook schema. Every field error is returned at once.
          */
         post: operations["InboundWebhookIngestController_submit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/oauth/jwks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the public keys MCID signs tokens with
+         * @description A JSON Web Key Set (RFC 7517). Verify a token with the key whose `kid` matches the token header. Keys rotate every week; a new key appears a day before it signs, so a JWKS cached for up to 5 minutes is always enough. Public, no credentials.
+         */
+        get: operations["KeysController_jwks"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3350,6 +3430,10 @@ export interface components {
              */
             url: string;
         };
+        JwksResponseDto: {
+            /** @description Every key published now: the one signing, the next one (published a day before it signs) and the previous one (kept a day after it stops). Empty until the first key exists. */
+            keys: components["schemas"]["PublicJwkDto"][];
+        };
         LogoutAllDto: {
             /**
              * @description Member ID (Discord ID) to logout from all devices
@@ -3582,6 +3666,18 @@ export interface components {
             /** @description Embed URL */
             url?: string | null;
         };
+        OpenIdConfigurationDto: {
+            /**
+             * @description The issuer: the API base address, `<BASE_URL>/api`. Tokens carry it in `iss`.
+             * @example https://mcid.microclub.info/api
+             */
+            issuer: string;
+            /**
+             * @description Where the public signing keys are published.
+             * @example https://mcid.microclub.info/api/oauth/jwks
+             */
+            jwks_uri: string;
+        };
         PaginatedCrossServerListDto: {
             /** @description List of members */
             data: components["schemas"]["CrossServerListItemDto"][];
@@ -3793,6 +3889,37 @@ export interface components {
             items: components["schemas"]["ProjectSubmissionDto"][];
             /** @description Pass as `cursor` for the next page. Null at the end. */
             nextCursor: string | null;
+        };
+        PublicJwkDto: {
+            /**
+             * @description Signing algorithm
+             * @enum {string}
+             */
+            alg: "ES256";
+            /**
+             * @description Curve
+             * @enum {string}
+             */
+            crv: "P-256";
+            /**
+             * @description Key ID: the RFC 7638 thumbprint of the key. A token names the key that signed it with this value.
+             * @example oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U
+             */
+            kid: string;
+            /**
+             * @description Key type
+             * @enum {string}
+             */
+            kty: "EC";
+            /**
+             * @description Used for signatures
+             * @enum {string}
+             */
+            use: "sig";
+            /** @description X coordinate, base64url */
+            x: string;
+            /** @description Y coordinate, base64url */
+            y: string;
         };
         RateLimitSettingsDto: {
             globalLimit: components["schemas"]["SettingValueDto"];
@@ -4090,6 +4217,29 @@ export interface components {
             updatedAt: string | null;
             /** @description Admin member id of last writer */
             updatedBy: string | null;
+        };
+        SigningKeySummaryDto: {
+            /** @enum {string} */
+            alg: "ES256";
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Key ID */
+            kid: string;
+            /**
+             * Format: date-time
+             * @description When it starts signing
+             */
+            signFrom: string;
+            /**
+             * @description `pending`: published, signs later. `signing`: signs now. `retiring`: published, no longer signs. `unpublished`: out of the JWKS (retired or withdrawn).
+             * @enum {string}
+             */
+            status: "pending" | "signing" | "retiring" | "unpublished";
+            /**
+             * Format: date-time
+             * @description When it leaves the JWKS; null while no date is set
+             */
+            unpublishAt: string | null;
         };
         SsoMemberDto: {
             /** @example https://cdn.discordapp.com/avatars/.../...png */
@@ -4606,6 +4756,12 @@ export interface components {
              */
             usageCount: number;
         };
+        WithdrawSigningKeyResponseDto: {
+            /** @description The key that signs from now on; null only when SIGNING_MASTER_KEY is not set */
+            signer: string | null;
+            /** @description The key taken out of the JWKS */
+            withdrawn: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -4615,6 +4771,26 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    KeysController_discovery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The discovery document. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenIdConfigurationDto"];
+                };
+            };
+        };
+    };
     AdminAccessController_getCatalog: {
         parameters: {
             query?: never;
@@ -6945,6 +7121,83 @@ export interface operations {
             };
         };
     };
+    AdminSigningKeysController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The keys, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SigningKeySummaryDto"][];
+                };
+            };
+            /** @description Missing or invalid admin session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Root admin access required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminSigningKeysController_withdraw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The withdrawn key and the key that signs from now on. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WithdrawSigningKeyResponseDto"];
+                };
+            };
+            /** @description Missing or invalid admin session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Root admin access required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No key with this kid is published now. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     StatsController_getCrossServerStats: {
         parameters: {
             query?: never;
@@ -8560,6 +8813,26 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    KeysController_jwks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The published keys. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JwksResponseDto"];
+                };
             };
         };
     };
