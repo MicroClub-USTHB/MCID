@@ -301,24 +301,19 @@ export function registerOpsCommand(program: Command): void {
           const matchesResource = (entityType: unknown) =>
             !options.resource ||
             String(entityType ?? '').toLowerCase() === options.resource.toLowerCase();
-          const fetchLogs = async () => {
-            const rows = normalizeAuditLogs(await fetchRaw());
-            return rows.filter((row) => matchesResource(row.entityType));
-          };
+          const filterRaw = (raw: unknown) =>
+            unwrapArray<Record<string, unknown>>(raw, ['logs']).filter((row) =>
+              matchesResource(row['entityType']),
+            );
+          const fetchLogs = async () => normalizeAuditLogs(filterRaw(await fetchRaw()));
 
-          const allLogs = await fetchLogs();
-          const logs = pageRows(allLogs, options);
+          const rawLogs = filterRaw(await fetchRaw());
 
           if (format === 'json' && !options.follow) {
-            const rawLogs = unwrapArray<Record<string, unknown>>(await fetchRaw(), ['logs']);
-            printJson(
-              pageRows(
-                rawLogs.filter((row) => matchesResource(row['entityType'])),
-                options,
-              ),
-            );
+            printJson(pageRows(rawLogs, options));
             return;
           }
+          const logs = pageRows(normalizeAuditLogs(rawLogs), options);
           if (format === 'quiet' && !options.follow) {
             printQuiet(logs.map((row) => String(row.id)));
             return;
