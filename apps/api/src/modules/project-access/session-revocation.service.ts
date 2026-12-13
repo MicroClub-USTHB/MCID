@@ -35,4 +35,34 @@ export class SessionRevocationService {
       return deleted.length;
     });
   }
+
+  /** Pour chaque projet où le membre a une session sur ce serveur, rejoue
+   *  check ; supprime les sessions des projets refusés. Renvoie le détail
+   *  par projet pour l'audit. Les sessions des autres serveurs ne sont
+   *  jamais lues ni supprimées.
+   *  `_reason` ne sert qu'à partir de l'audit (étape 4.1). */
+  async revokeWhereNotAllowed(
+    memberId: string,
+    serverId: string,
+    _reason: 'lost_role',
+  ): Promise<{ projectId: string; count: number }[]> {
+    const revoked: { projectId: string; count: number }[] = [];
+    const projectIds = await this.repo.findSessionProjectIds(
+      memberId,
+      serverId,
+    );
+    for (const projectId of projectIds) {
+      const access = await this.access.check(memberId, projectId, serverId);
+      if (access.ok) continue;
+      const deleted = await this.repo.deleteSessionsForProject(
+        memberId,
+        projectId,
+        serverId,
+      );
+      if (deleted.length > 0) {
+        revoked.push({ projectId, count: deleted.length });
+      }
+    }
+    return revoked;
+  }
 }

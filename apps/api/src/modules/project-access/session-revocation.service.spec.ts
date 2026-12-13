@@ -9,6 +9,12 @@ const mockRepo = {
   deleteSessionsForServer: jest.fn(),
   deleteSsoSessionsForMember: jest.fn(),
   findServer: jest.fn(),
+  findSessionProjectIds: jest.fn(),
+  deleteSessionsForProject: jest.fn(),
+};
+
+const mockAccess = {
+  check: jest.fn(),
 };
 
 /** Stand-in for the transaction handle passed to the callback. */
@@ -29,7 +35,7 @@ describe('SessionRevocationService', () => {
       providers: [
         SessionRevocationService,
         { provide: ProjectAccessRepository, useValue: mockRepo },
-        { provide: ProjectAccessService, useValue: { check: jest.fn() } },
+        { provide: ProjectAccessService, useValue: mockAccess },
         { provide: DRIZZLE, useValue: mockDb },
       ],
     }).compile();
@@ -105,6 +111,90 @@ describe('SessionRevocationService', () => {
       await expect(
         service.revokeForServer(MEMBER, SERVER, 'left_server'),
       ).rejects.toThrow('db down');
+    });
+  });
+
+  describe('revokeWhereNotAllowed', () => {
+    const PROJECT_A = 'project-a'; // requires a role the member just lost
+    const PROJECT_B = 'project-b'; // requires no role
+
+    beforeEach(() => {
+      mockRepo.findSessionProjectIds.mockResolvedValue([PROJECT_A, PROJECT_B]);
+      mockAccess.check.mockImplementation(
+        (_memberId: string, projectId: string) =>
+          Promise.resolve(
+            projectId === PROJECT_A
+              ? { ok: false, reason: 'insufficient_roles' }
+              : { ok: true },
+          ),
+      );
+      mockRepo.deleteSessionsForProject.mockResolvedValue([
+        { id: 's1' },
+        { id: 's2' },
+      ]);
+    });
+
+    it('deletes the sessions of a project the member can no longer use', async () => {
+      await service.revokeWhereNotAllowed(MEMBER, SERVER, 'lost_role');
+
+      expect(mockAccess.check).toHaveBeenCalledWith(MEMBER, PROJECT_A, SERVER);
+      expect(mockRepo.deleteSessionsForProject).toHaveBeenCalledWith(
+        MEMBER,
+        PROJECT_A,
+        SERVER,
+      );
+    });
+
+    it('keeps the sessions of a project that requires no role', async () => {
+      await service.revokeWhereNotAllowed(MEMBER, SERVER, 'lost_role');
+
+      expect(mockAccess.check).toHaveBeenCalledWith(MEMBER, PROJECT_B, SERVER);
+      expect(mockRepo.deleteSessionsForProject).not.toHaveBeenCalledWith(
+        MEMBER,
+        PROJECT_B,
+        SERVER,
+      );
+      expect(mockRepo.deleteSessionsForProject).toHaveBeenCalledTimes(1);
+    });
+
+    it('only reads and deletes sessions of this server', async () => {
+      await service.revokeWhereNotAllowed(MEMBER, SERVER, 'lost_role');
+
+      expect(mockRepo.findSessionProjectIds).toHaveBeenCalledWith(
+        MEMBER,
+        SERVER,
+      );
+      for (const call of mockAccess.check.mock.calls) {
+        expect(call[2]).toBe(SERVER);
+      }
+      for (const call of mockRepo.deleteSessionsForProject.mock.calls) {
+        expect(call[2]).toBe(SERVER);
+      }
+      expect(mockRepo.deleteSessionsForServer).not.toHaveBeenCalled();
+    });
+
+    it('returns the deleted count for each revoked project', async () => {
+      await expect(
+        service.revokeWhereNotAllowed(MEMBER, SERVER, 'lost_role'),
+      ).resolves.toEqual([{ projectId: PROJECT_A, count: 2 }]);
+    });
+
+    it('does not report a project whose sessions were already gone', async () => {
+      mockRepo.deleteSessionsForProject.mockResolvedValue([]);
+
+      await expect(
+        service.revokeWhereNotAllowed(MEMBER, SERVER, 'lost_role'),
+      ).resolves.toEqual([]);
+    });
+
+    it('does nothing when the member has no project session on this server', async () => {
+      mockRepo.findSessionProjectIds.mockResolvedValue([]);
+
+      await expect(
+        service.revokeWhereNotAllowed(MEMBER, SERVER, 'lost_role'),
+      ).resolves.toEqual([]);
+      expect(mockAccess.check).not.toHaveBeenCalled();
+      expect(mockRepo.deleteSessionsForProject).not.toHaveBeenCalled();
     });
   });
 });
