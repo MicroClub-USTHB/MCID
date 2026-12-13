@@ -23,6 +23,7 @@ import { DiscordIdentityService } from './services/discord-identity.service';
 import { SessionIssuanceService } from './services/session-issuance.service';
 import type { ClientInfo } from '../../common/utils/client-info.util';
 import { toAuthMemberResponse } from './dto/response.dto';
+import { ProjectAccessService } from '../project-access/project-access.service';
 
 /** A failed authorize check; `redirectUri` is set only once it has been validated. */
 export type AuthorizeFailure = {
@@ -42,7 +43,6 @@ export class AuthService {
   private readonly oauthStateTtlSec: number;
   private readonly callbackCodeTtlSec: number;
   private readonly sessionTtlSec: number;
-
   constructor(
     private readonly sessionRepository: SessionRepository,
     private readonly memberRepository: MemberRepository,
@@ -56,6 +56,7 @@ export class AuthService {
     private readonly discordService: DiscordService,
     private readonly discordIdentityService: DiscordIdentityService,
     private readonly sessionIssuanceService: SessionIssuanceService,
+    private readonly projectAccess: ProjectAccessService,
     @Inject(DRIZZLE) private readonly db: DrizzleDB,
   ) {
     this.discordClientId = this.configService.get<string>('discord.clientId')!;
@@ -671,7 +672,13 @@ export class AuthService {
     if (!session.member) {
       throw new UnauthorizedException('Invalid session');
     }
-
+    if (
+  !session.serverId ||
+  !(await this.projectAccess.mayUse(session.memberId, projectId, session.serverId))
+) {
+  await this.sessionRepository.deleteByToken(token, projectId);
+  throw new UnauthorizedException('Invalid session');
+}
     const roles = session.serverId
       ? await this.memberRepository.getMemberRolesInServer(
           session.memberId,
