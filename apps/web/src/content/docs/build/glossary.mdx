@@ -21,6 +21,7 @@ The words MCID uses, in alphabetical order. Where a term has a page of its own, 
 | Hierarchy level | A number on a role of a server where a lower number is a higher rank. A member inherits the permissions of roles ranked at or below their best one. |
 | Inbound webhook | A schema-validated address a project sends data to. Members with a reader role read what it receives. See [Inbound webhooks: overview](/docs/integrate/inbound-webhooks/overview). |
 | Inheritance rule | A rule that makes a role of the main server count on other servers, matched to the role of the same name there. See [Roles, permissions and inheritance](/docs/integrate/roles-and-permissions). |
+| JWKS | The JSON Web Key Set at `GET /api/oauth/jwks`: the public signing keys a project verifies MCID's tokens with. See [Deployment and operations](/docs/build/operations#token-signing-keys). |
 | Main server | The one Discord server that decides admin access and from which inheritance rules start. It is set with `MC_GUILD_ID`, and the database allows only one. |
 | Member | A person, identified by their Discord account, with the roles they hold on each server. |
 | Operation | What a project may do on a server: `READ`, `SEND_MESSAGES` or `MANAGE_WEBHOOKS`. An admin grants them per project and server. |
@@ -33,6 +34,7 @@ The words MCID uses, in alphabetical order. Where a term has a page of its own, 
 | Scope | A kind of member data a project may read on a server, such as `read_members`. An admin grants scopes per project and server. |
 | Server (guild) | A Discord server that MCID knows about. Discord calls it a guild. |
 | Session | A signed-in period. A project session belongs to one project, an admin session to the admin panel, and an SSO session to a browser. |
+| Signing key | An ES256 key pair MCID signs tokens with. One signs at a time and they rotate every week. The private half never leaves MCID. See [Deployment and operations](/docs/build/operations#token-signing-keys). |
 | Signing secret | The `whsec_` secret that signs requests to one inbound webhook. It is shown once and stored encrypted. |
 | Silent login | An SSO check with `prompt=none`: a project backend asks whether the browser already has an MCID session, and MCID answers with a code or `login_required`, never the Discord screen. See [Sign in without a click](/docs/integrate/sso#sign-in-without-a-click). |
 | Slug | A short lowercase name, such as `recruitment-2026`, unique within a project, that names an inbound webhook. |
