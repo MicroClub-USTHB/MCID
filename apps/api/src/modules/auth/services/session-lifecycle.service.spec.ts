@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { SessionLifecycleService } from './session-lifecycle.service';
 import { SessionRepository } from '../repositories/session.repository';
 import { hashRefreshToken } from '../../../common/utils/refresh-token.util';
+import { ProjectAccessService } from '../../project-access/project-access.service';
 
 const mockSessionRepository = {
   findValidByToken: jest.fn(),
@@ -12,6 +13,24 @@ const mockSessionRepository = {
   findById: jest.fn(),
   deleteById: jest.fn(),
 };
+
+const mockProjectAccessService = {
+  mayUse: jest.fn(),
+};
+
+/** A project session (projectId set) with a matching refresh token. */
+const projectSession = (refreshToken: string, overrides = {}) => ({
+  id: 'sess-1',
+  memberId: 'm1',
+  projectId: 'p1',
+  serverId: 'g1',
+  refreshTokenHash: hashRefreshToken(refreshToken),
+  ...overrides,
+});
+
+/** An admin session: no projectId and no serverId. */
+const adminSession = (refreshToken: string) =>
+  projectSession(refreshToken, { projectId: null, serverId: null });
 
 describe('SessionLifecycleService', () => {
   let service: SessionLifecycleService;
@@ -29,10 +48,13 @@ describe('SessionLifecycleService', () => {
             ),
           },
         },
+        { provide: ProjectAccessService, useValue: mockProjectAccessService },
       ],
     }).compile();
 
     service = module.get(SessionLifecycleService);
+    // Access allowed by default; tests that need a denial override it.
+    mockProjectAccessService.mayUse.mockResolvedValue(true);
   });
 
   afterEach(() => jest.clearAllMocks());
@@ -40,10 +62,9 @@ describe('SessionLifecycleService', () => {
   describe('refresh', () => {
     it('rotates both tokens and extends expiry on a valid pair', async () => {
       const refreshToken = 'valid-refresh';
-      mockSessionRepository.findValidByToken.mockResolvedValue({
-        id: 'sess-1',
-        refreshTokenHash: hashRefreshToken(refreshToken),
-      });
+      mockSessionRepository.findValidByToken.mockResolvedValue(
+        projectSession(refreshToken),
+      );
       mockSessionRepository.rotate.mockResolvedValue({ id: 'sess-1' });
 
       const before = Date.now();
@@ -66,14 +87,19 @@ describe('SessionLifecycleService', () => {
         },
         hashRefreshToken(refreshToken),
       );
+      expect(mockProjectAccessService.mayUse).toHaveBeenCalledWith(
+        'm1',
+        'p1',
+        'g1',
+      );
+      expect(mockSessionRepository.deleteById).not.toHaveBeenCalled();
     });
 
     it('throws when a concurrent refresh already consumed the token', async () => {
       const refreshToken = 'valid-refresh';
-      mockSessionRepository.findValidByToken.mockResolvedValue({
-        id: 'sess-1',
-        refreshTokenHash: hashRefreshToken(refreshToken),
-      });
+      mockSessionRepository.findValidByToken.mockResolvedValue(
+        projectSession(refreshToken),
+      );
       mockSessionRepository.rotate.mockResolvedValue(null);
 
       await expect(
@@ -112,6 +138,80 @@ describe('SessionLifecycleService', () => {
         UnauthorizedException,
       );
       expect(mockSessionRepository.rotate).not.toHaveBeenCalled();
+    });
+
+    it('does not check access when the refresh token does not match', async () => {
+      mockSessionRepository.findValidByToken.mockResolvedValue(
+        projectSession('the-real-one'),
+      );
+
+      await expect(service.refresh('access', 'a-wrong-one')).rejects.toThrow(
+        new UnauthorizedException('Invalid refresh token'),
+      );
+      expect(mockProjectAccessService.mayUse).not.toHaveBeenCalled();
+      expect(mockSessionRepository.deleteById).not.toHaveBeenCalled();
+    });
+
+    it('deletes a project session and does not rotate when the member lost access', async () => {
+      const refreshToken = 'valid-refresh';
+      mockSessionRepository.findValidByToken.mockResolvedValue(
+        projectSession(refreshToken),
+      );
+      mockProjectAccessService.mayUse.mockResolvedValue(false);
+
+      await expect(
+        service.refresh('access-token', refreshToken),
+      ).rejects.toThrow(new UnauthorizedException('Invalid session'));
+      expect(mockProjectAccessService.mayUse).toHaveBeenCalledWith(
+        'm1',
+        'p1',
+        'g1',
+      );
+      expect(mockSessionRepository.deleteById).toHaveBeenCalledWith('sess-1');
+      expect(mockSessionRepository.rotate).not.toHaveBeenCalled();
+    });
+
+    it('deletes a project session without serverId, without calling mayUse', async () => {
+      const refreshToken = 'valid-refresh';
+      mockSessionRepository.findValidByToken.mockResolvedValue(
+        projectSession(refreshToken, { serverId: null }),
+      );
+
+      await expect(
+        service.refresh('access-token', refreshToken),
+      ).rejects.toThrow(new UnauthorizedException('Invalid session'));
+      expect(mockProjectAccessService.mayUse).not.toHaveBeenCalled();
+      expect(mockSessionRepository.deleteById).toHaveBeenCalledWith('sess-1');
+      expect(mockSessionRepository.rotate).not.toHaveBeenCalled();
+    });
+
+    it('checks access before rotating', async () => {
+      const refreshToken = 'valid-refresh';
+      mockSessionRepository.findValidByToken.mockResolvedValue(
+        projectSession(refreshToken),
+      );
+      mockSessionRepository.rotate.mockResolvedValue({ id: 'sess-1' });
+
+      await service.refresh('access-token', refreshToken);
+
+      expect(
+        mockProjectAccessService.mayUse.mock.invocationCallOrder[0],
+      ).toBeLessThan(mockSessionRepository.rotate.mock.invocationCallOrder[0]);
+    });
+
+    it('rotates an admin session without calling mayUse', async () => {
+      const refreshToken = 'valid-refresh';
+      mockSessionRepository.findValidByToken.mockResolvedValue(
+        adminSession(refreshToken),
+      );
+      mockSessionRepository.rotate.mockResolvedValue({ id: 'sess-1' });
+
+      const result = await service.refresh('access-token', refreshToken);
+
+      expect(result.accessToken).toMatch(/^[0-9a-f]{96}$/);
+      expect(mockProjectAccessService.mayUse).not.toHaveBeenCalled();
+      expect(mockSessionRepository.deleteById).not.toHaveBeenCalled();
+      expect(mockSessionRepository.rotate).toHaveBeenCalledTimes(1);
     });
   });
 

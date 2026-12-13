@@ -10,6 +10,7 @@ import {
   hashRefreshToken,
 } from '../../../common/utils/refresh-token.util';
 import { SessionRepository } from '../repositories/session.repository';
+import { ProjectAccessService } from '@/modules/project-access/project-access.service';
 
 @Injectable()
 export class SessionLifecycleService {
@@ -18,6 +19,7 @@ export class SessionLifecycleService {
   constructor(
     private readonly sessionRepository: SessionRepository,
     private readonly configService: ConfigService,
+    private readonly projectAccess: ProjectAccessService,
   ) {
     this.sessionTtlSec = this.configService.get<number>('app.sessionTtlSec')!;
   }
@@ -40,6 +42,19 @@ export class SessionLifecycleService {
       session.refreshTokenHash !== hashRefreshToken(refreshToken)
     ) {
       throw new UnauthorizedException('Invalid refresh token');
+    }
+    if (session.projectId !== null) {
+      const allowed =
+        !!session.serverId &&
+        (await this.projectAccess.mayUse(
+          session.memberId,
+          session.projectId,
+          session.serverId,
+        ));
+      if (!allowed) {
+        await this.sessionRepository.deleteById(session.id);
+        throw new UnauthorizedException('Invalid session');
+      }
     }
 
     const newAccessToken = randomBytes(48).toString('hex');
