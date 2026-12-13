@@ -82,9 +82,12 @@ Location: http://localhost:4000/callback?error=access_denied&error_description=P
 | ---------------------- | -------------------------------------------------------------------------------------- |
 | `invalid_client`       | The `client_id` is unknown or the project is inactive.                                 |
 | `invalid_redirect_uri` | The `redirect_uri` is not registered for the project.                                  |
-| `access_denied`        | The project has no access to that server.                                              |
+| `access_denied`        | The project has no access to that server, or the server is inactive.                   |
+| `not_in_server`        | The member is not, or is no longer, an active member of that server.                   |
 | `insufficient_roles`   | The project limits who may sign in, and the member holds none of the accepted roles.   |
 | `login_required`       | Only with `prompt=none`: the browser has no valid SSO session, so nobody is signed in. |
+
+A valid SSO cookie does not skip these checks. MCID checks the member's server membership and roles again on every SSO authorize, so a member who left the server gets `not_in_server`, even for a project that accepts every role.
 
 MCID never redirects to an address it cannot trust. When `client_id` or `redirect_uri` is the problem there is nobody safe to send the member to, so it answers with a JSON 400 instead:
 
@@ -167,11 +170,11 @@ curl -s -X POST "$MCID_URL/auth/token" \
 }
 ```
 
-The session lasts 30 days. The member object holds only the public profile: `id`, `username`, `globalName`, `displayName`, `preferredName`, `avatar`, `email`, `isClubMember` and `joinedAt`. `POST /api/auth/validate` returns the same object.
+The session lasts 30 days at most. It ends earlier when the member leaves the server or loses the role the project requires: MCID deletes it as soon as Discord reports the change, and refuses it on the next validate or refresh in any case. The member object holds only the public profile: `id`, `username`, `globalName`, `displayName`, `preferredName`, `avatar`, `email`, `isClubMember` and `joinedAt`. `POST /api/auth/validate` returns the same object.
 
 | Status | When                                                                                                                                      |
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| 400    | The code was already used, expired, or does not match this client and redirect address. Codes work once, so retrying the same code fails. |
+| 400    | The code was already used, expired, or does not match this client and redirect address. Codes work once, so retrying the same code fails. The same 400 answers a code whose member left the server or lost the required role since the code was issued. |
 | 401    | The key is missing or invalid, or `clientId` is not the project that owns the key.                                                        |
 | 429    | More than 30 exchanges in a minute.                                                                                                       |
 
@@ -186,7 +189,7 @@ curl -s -X POST "$MCID_URL/auth/validate" \
   -d '{ "token": "<session token>" }'
 ```
 
-A 200 returns `{ "member": { ... }, "roles": [ ... ] }`, with roles read live, so a Discord role a member lost counts from the next call. A 401 `Invalid session` means the token is expired, revoked, or was issued to a different project. Tokens never work across projects, even for the same member. The limit is 60 calls a minute, so cache a positive answer for a few seconds on your side instead of calling on every request.
+A 200 returns `{ "member": { ... }, "roles": [ ... ] }`, with roles read live, so a Discord role a member lost counts from the next call. A 401 `Invalid session` means the token is expired, revoked, or was issued to a different project. Tokens never work across projects, even for the same member. It also means the member left the server or lost the role the project requires: MCID deletes the session, so the member must sign in again. The answer does not say which reason applies. Treat any 401 as "signed out". The limit is 60 calls a minute, so cache a positive answer for a few seconds on your side instead of calling on every request.
 
 ## Refresh before it expires
 
@@ -208,6 +211,8 @@ curl -s -X POST "$MCID_URL/auth/token/refresh" \
 ```
 
 Note that the new session token is called `accessToken` here, while the exchange calls it `token`. The old pair stops working at once: validating the old token afterwards is a 401.
+
+Refresh checks access again before it rotates anything. When the member left the server or lost the role the project requires, the answer is a 401 `Invalid session`, no new pair is issued, and the session is deleted. Send the member back to sign in.
 
 ## Log out
 
@@ -284,4 +289,4 @@ A login through `/api/auth/authorize` still sets the SSO cookie, so the member's
 
 The full request and response fields are in the [Authentication reference](/docs/api-reference/project/authentication) and the [SSO reference](/docs/api-reference/project/authentication-sso).
 
-Source: `apps/api/src/modules/auth/auth.controller.ts`, `apps/api/src/modules/auth/auth.service.ts`, `apps/api/src/modules/auth/services/sso.service.ts`, `apps/api/src/modules/projects/projects.repository.ts`, `docs/auth-integration.md`.
+Source: `apps/api/src/modules/auth/auth.controller.ts`, `apps/api/src/modules/auth/auth.service.ts`, `apps/api/src/modules/auth/services/sso.service.ts`, `apps/api/src/modules/auth/services/session-lifecycle.service.ts`, `apps/api/src/modules/project-access/project-access.service.ts`, `apps/api/src/modules/project-access/session-revocation.service.ts`, `apps/api/src/modules/sync/services/member-sync.service.ts`, `apps/api/src/modules/projects/projects.repository.ts`, `docs/auth-integration.md`.
