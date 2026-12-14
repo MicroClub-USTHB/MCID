@@ -256,7 +256,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     services:
       postgres:
         image: postgres:16-alpine
@@ -270,7 +270,7 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd pg_isready
-          --health-interval 10s
+          --health-interval 2s
           --health-timeout 5s
           --health-retries 5
 
@@ -282,7 +282,7 @@ jobs:
           - 6379:6379
         options: >-
           --health-cmd "redis-cli ping"
-          --health-interval 10s
+          --health-interval 2s
           --health-timeout 5s
           --health-retries 5
 
@@ -350,7 +350,8 @@ jobs:
       # Every runner gets its own Postgres and Redis service, so the specs are
       # isolated by construction: clearAllTables() cannot truncate another
       # shard's rows and the Redis cache cannot be shared. --runInBand inside a
-      # shard keeps the old in-file ordering. The previous serial run was 220s.
+      # shard keeps the old in-file ordering. The previous serial run was 220s. Ten shards: Jest slices by
+      # file hash, so the count is the only balance knob. The e2e step was 13-35s per shard at six.
       - name: Turn off synchronous commit for the test database
         # Every test truncates and reseeds, so the WAL fsync is pure overhead and
         # dominates the suite. This only trades crash durability, which a CI
@@ -360,8 +361,8 @@ jobs:
         env:
           DATABASE_URL: postgresql://testuser:testpassword@localhost:5432/mcid_test
 
-      - name: Run E2E tests (shard ${{ matrix.shard }}/6)
-        run: pnpm turbo run test:e2e --filter=@mcid/api -- --shard=${{ matrix.shard }}/6
+      - name: Run E2E tests (shard ${{ matrix.shard }}/10)
+        run: pnpm turbo run test:e2e --filter=@mcid/api -- --shard=${{ matrix.shard }}/10
         env:
           NODE_ENV: test
           DATABASE_URL: postgresql://testuser:testpassword@localhost:5432/mcid_test
