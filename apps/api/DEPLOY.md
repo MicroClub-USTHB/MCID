@@ -58,7 +58,11 @@ to resolve the image host:
      over. Tokens signed with the old keys then stop verifying. See "Token
      signing keys" in the operations docs.
    - `MAX_WEBHOOKS_PER_PROJECT` (optional, defaults to `10`).
-   - `BASE_URL`, `CORS_ORIGINS`, `ADMIN_FRONTEND_URL`.
+   - `BASE_URL` (the API's public address, for example
+     `https://mcid.microclub.dz`). It is the token issuer, so the discovery
+     document names `<BASE_URL>/api`; the API refuses to boot in production
+     without it.
+   - `CORS_ORIGINS`, `ADMIN_FRONTEND_URL`.
    - `THROTTLER_TTL_MS`, `THROTTLER_LIMIT` (optional).
    - `IMAGE_TAG` (optional, defaults to `latest`) — see "Pinning and rolling back" below.
 5. Attach a domain + TLS to the `api` service (container port `3000`).
