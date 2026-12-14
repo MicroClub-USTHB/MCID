@@ -47,8 +47,8 @@ mcid-cli stats overlap
 ```
 
 - `members` shows member statistics, optionally scoped to a server.
-- `growth` displays membership growth over time. Supported periods are `30d`, `90d` and `1y`.
-- `roles` shows role distribution and member counts for a specific server.
+- `growth` displays membership growth over time. Supported periods are `7d`, `30d` (default), `90d` and `1y`.
+- `roles` shows role distribution and member counts for a specific server. When a main or sole server is configured, `--server` can be omitted and the CLI resolves that server automatically.
 - `servers` compares servers by member count, role count and synchronization status.
 - `overlap` returns cross-server member overlap statistics as JSON.
 
@@ -59,14 +59,19 @@ Use `--json` with `members`, `growth`, `roles` or `servers` for machine-readable
 ```bash
 mcid-cli stats export
 mcid-cli stats export --type growth --file growth.csv
+mcid-cli stats export --type growth --output json --file growth.json
 mcid-cli stats export --type roles --server "Micro Club" --file roles.csv
 mcid-cli stats export --type servers --file servers.csv
 mcid-cli stats export --type cross-server --file overlap.csv
 ```
 
-Supported report types are `members`, `growth`, `roles`, `servers` and `cross-server`. The default report type is `members`, and the default output format is CSV.
+Supported report types are `members`, `growth`, `roles`, `servers` and `cross-server`. The default report type is `members`.
 
-Use `--server` to scope an export to a specific server. It is required for `roles` reports. The CLI generates a filename using the report type and current date by default. Use `--file` to choose a destination and `--force` to overwrite an existing file.
+Use `-o` or `--output <format>` to choose `csv` or `json`; the default format is `csv`. The `--file` option sets the destination path only; its extension does not determine the output format.
+
+The `--server` option scopes `members` and `growth` exports and is required for `roles` exports. It is ignored for `servers` and `cross-server` exports.
+
+By default, the CLI generates a filename in the format `stats-<type>-<YYYY-MM-DD>.<format>`. Use `--file` to choose a different destination and `--force` to overwrite an existing file.
 
 ## Settings
 
