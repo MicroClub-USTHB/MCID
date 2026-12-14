@@ -1,6 +1,6 @@
 import { configValidationSchema } from './config.validation';
 
-describe('SSO cookie configuration validation', () => {
+describe('configuration validation', () => {
   const requiredConfig = {
     DATABASE_URL: 'postgresql://user:pass@localhost:5432/test',
     DISCORD_TOKEN: 'test-token',
@@ -11,6 +11,7 @@ describe('SSO cookie configuration validation', () => {
     DISCORD_CALLBACK_URL: 'https://localhost/callback',
     WEBHOOK_ENCRYPTION_KEY: 'a'.repeat(64),
     INBOUND_WEBHOOK_ENCRYPTION_KEY: 'b'.repeat(64),
+    SIGNING_MASTER_KEY: Buffer.alloc(32, 1).toString('base64'),
   };
 
   it('rejects SSO_COOKIE_DOMAIN in production with a migration explanation', () => {
@@ -73,4 +74,17 @@ describe('SSO cookie configuration validation', () => {
       expect(error?.message).toContain('hostname');
     },
   );
+
+  it.each([
+    ['missing', undefined, 'SIGNING_MASTER_KEY is required in production'],
+    ['malformed', 'not-a-key', 'SIGNING_MASTER_KEY must be 32 random bytes'],
+  ])('rejects a %s SIGNING_MASTER_KEY in production', (_, key, message) => {
+    const { error } = configValidationSchema.validate({
+      ...requiredConfig,
+      NODE_ENV: 'production',
+      SIGNING_MASTER_KEY: key,
+    });
+
+    expect(error?.message).toContain(message);
+  });
 });

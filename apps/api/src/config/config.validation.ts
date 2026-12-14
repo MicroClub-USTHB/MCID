@@ -119,6 +119,39 @@ export const configValidationSchema = Joi.object({
   }),
   MAX_WEBHOOKS_PER_PROJECT: Joi.number().integer().min(1).default(10),
   INBOUND_WEBHOOK_MAX_PER_PROJECT: Joi.number().integer().min(1).default(100),
+  // Seals the private halves of the token signing keys. Without it the
+  // keys module stays off, which only development and tests allow.
+  SIGNING_MASTER_KEY: Joi.when('NODE_ENV', {
+    is: 'production',
+    then: Joi.string()
+      .pattern(/^[A-Za-z0-9+/]{43}=$/)
+      .required()
+      .messages({
+        'any.required':
+          'SIGNING_MASTER_KEY is required in production. Generate with openssl rand -base64 32',
+        'string.pattern.base':
+          'SIGNING_MASTER_KEY must be 32 random bytes in base64 (openssl rand -base64 32)',
+      }),
+    otherwise: Joi.string()
+      .pattern(/^[A-Za-z0-9+/]{43}=$/)
+      .allow('')
+      .default('')
+      .messages({
+        'string.pattern.base':
+          'SIGNING_MASTER_KEY must be 32 random bytes in base64 (openssl rand -base64 32)',
+      }),
+  }),
+  SIGNING_KEY_ROTATE_DAYS: Joi.number().integer().min(2).max(90).default(7),
+  SIGNING_KEY_PUBLISH_AHEAD_HOURS: Joi.number()
+    .integer()
+    .min(1)
+    .max(24)
+    .default(24),
+  SIGNING_KEY_KEEP_AFTER_HOURS: Joi.number()
+    .integer()
+    .min(1)
+    .max(168)
+    .default(24),
   REDIS_HOST: Joi.string().default('localhost'),
   REDIS_PORT: Joi.number().port().default(6379),
   REDIS_PASSWORD: Joi.string().allow('').default(''),

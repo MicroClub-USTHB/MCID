@@ -24,6 +24,9 @@ export async function createTestApp(
   process.env.WEBHOOK_ENCRYPTION_KEY =
     process.env.WEBHOOK_ENCRYPTION_KEY ||
     '2222222222222222222222222222222222222222222222222222222222222222';
+  process.env.SIGNING_MASTER_KEY =
+    process.env.SIGNING_MASTER_KEY ||
+    'MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM=';
 
   const moduleFixture: TestingModule = await configure(
     Test.createTestingModule({ imports: [AppModule] }),
