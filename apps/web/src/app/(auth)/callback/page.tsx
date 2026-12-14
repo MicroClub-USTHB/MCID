@@ -6,6 +6,7 @@ import { AuthMark, AuthShell } from '@/features/auth/components/AuthShell';
 
 export const metadata: Metadata = {
   title: 'Signing in',
+  robots: { index: false, follow: false },
 };
 
 export default function CallbackPage() {
