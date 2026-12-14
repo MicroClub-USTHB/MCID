@@ -11,6 +11,13 @@ on:
       - dev
       - main
 
+# A new push to a PR makes the previous head irrelevant: cancel it instead of
+# paying for a full run that can never be merged. Pushes to main/dev are never
+# cancelled, so an in-flight release build cannot be killed by a follow-up push.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   NODE_VERSION: '24'
   PNPM_VERSION: '10.28.1'
