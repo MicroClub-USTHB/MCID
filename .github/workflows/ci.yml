@@ -120,8 +120,11 @@ jobs:
       # splits test files across shards, so every test still runs exactly once.
       # No coverage threshold is configured for apps/web, so partial per-shard
       # coverage reports are safe.
+      # Go through turbo: test:ci dependsOn ^build, so @mcid/contracts has to
+      # be built first. `pnpm --filter ... run` would skip that and every
+      # import of @mcid/contracts would fail to resolve.
       - name: Run unit tests with coverage (shard ${{ matrix.shard }}/4)
-        run: pnpm --filter @mcid/web run test:ci -- --shard=${{ matrix.shard }}/4
+        run: pnpm turbo run test:ci --filter=@mcid/web -- --shard=${{ matrix.shard }}/4
 
       - name: Upload coverage reports
         if: always()
