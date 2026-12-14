@@ -48,8 +48,11 @@ import { buildErrorPage } from './utils';
 import { extractSessionToken } from '../../common/utils/auth.util';
 import { extractClientInfo } from '../../common/utils/client-info.util';
 import {
+  buildLegacySsoClearCookieOptions,
   buildSsoClearCookieOptions,
   buildSsoCookieOptions,
+  getSsoCookieName,
+  LEGACY_SSO_COOKIE_NAME,
 } from '../../common/utils/sso-cookie.util';
 import {
   ValidateSessionDto,
@@ -78,8 +81,6 @@ type RequestWithProject = Request & { project?: { id: string } };
 @Controller('auth')
 export class AuthController {
   private readonly apiPrefix: string;
-  private readonly ssoCookieName: string;
-  private readonly ssoCookieDomain: string | undefined;
   private readonly ssoTtlSec: number;
 
   constructor(
@@ -90,12 +91,17 @@ export class AuthController {
     private readonly configService: ConfigService,
   ) {
     this.apiPrefix = this.configService.get<string>('app.apiPrefix') || 'api';
-    this.ssoCookieName =
-      this.configService.get<string>('app.ssoCookieName') || 'mcid_sso';
-    this.ssoCookieDomain = this.configService.get<string | undefined>(
-      'app.ssoCookieDomain',
-    );
     this.ssoTtlSec = this.configService.get<number>('app.ssoTtlSec')!;
+  }
+
+  private get ssoCookieName(): string {
+    return getSsoCookieName(this.isProduction);
+  }
+
+  private get legacySsoCookieDomain(): string | undefined {
+    return this.configService.get<string | undefined>(
+      'app.legacySsoCookieDomain',
+    );
   }
 
   private get isProduction(): boolean {
@@ -107,8 +113,6 @@ export class AuthController {
       this.ssoCookieName,
       token,
       buildSsoCookieOptions({
-        name: this.ssoCookieName,
-        domain: this.ssoCookieDomain,
         ttlSec: this.ssoTtlSec,
         isProduction: this.isProduction,
       }),
@@ -118,8 +122,24 @@ export class AuthController {
   private clearSsoCookie(res: Response): void {
     res.clearCookie(
       this.ssoCookieName,
-      buildSsoClearCookieOptions({ domain: this.ssoCookieDomain }),
+      buildSsoClearCookieOptions({ isProduction: this.isProduction }),
     );
+  }
+
+  private clearLegacySsoCookie(req: Request, res: Response): void {
+    const hasLegacyCookie = (cookies: unknown): boolean =>
+      typeof cookies === 'object' &&
+      cookies !== null &&
+      Object.hasOwn(cookies, LEGACY_SSO_COOKIE_NAME);
+    if (!this.isProduction || !hasLegacyCookie(req.cookies as unknown)) return;
+
+    res.clearCookie(LEGACY_SSO_COOKIE_NAME, buildLegacySsoClearCookieOptions());
+    if (this.legacySsoCookieDomain) {
+      res.clearCookie(
+        LEGACY_SSO_COOKIE_NAME,
+        buildLegacySsoClearCookieOptions(this.legacySsoCookieDomain),
+      );
+    }
   }
 
   private readSsoCookie(req: Request): string | undefined {
@@ -158,7 +178,8 @@ export class AuthController {
     summary: 'Initiate authorization request (legacy / force re-auth)',
     description:
       'Always bounces through Discord OAuth, even if the browser already ' +
-      'holds a valid `mcid_sso` cookie. Use this when you need fresh ' +
+      'holds a valid SSO cookie (`mcid_sso` in development, ' +
+      '`__Host-mcid_sso` in production). Use this when you need fresh ' +
       'Discord consent (step-up auth, admin operations) or to keep a ' +
       'pre-SSO integration unchanged. For the default login button, prefer ' +
       '`GET /auth/sso/authorize` — it skips the Discord screen for ' +
@@ -180,7 +201,12 @@ export class AuthController {
     description:
       'Project inactive, redirect URI not allowed, or server not accessible.',
   })
-  async authorize(@Query() dto: AuthorizeQueryDto, @Res() res: Response) {
+  async authorize(
+    @Query() dto: AuthorizeQueryDto,
+    @Res() res: Response,
+    @Req() req?: Request,
+  ) {
+    if (req) this.clearLegacySsoCookie(req, res);
     const result = await this.authService.authorize(
       dto.client_id,
       dto.redirect_uri,
@@ -210,6 +236,7 @@ export class AuthController {
       sameSite: 'lax',
       secure: this.configService.get<string>('app.nodeEnv') === 'production',
       maxAge: 10 * 60 * 1000,
+      path: '/',
     });
 
     return res.redirect(`/${this.apiPrefix}/auth/discord`);
@@ -247,7 +274,7 @@ export class AuthController {
     // Atomic consume: marks as used and returns the row in one query.
     // If two requests race, only one gets the row back.
     const authRequest = await this.authService.consumeAuthRequest(requestId);
-    res.clearCookie('mcid_auth_req');
+    res.clearCookie('mcid_auth_req', { path: '/' });
 
     if (!authRequest) {
       // Consume failed — look up the original request for redirect info
@@ -305,6 +332,7 @@ export class AuthController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
+    this.clearLegacySsoCookie(req, res);
     if (await this.adminAuthService.hasValidAdminState(state)) {
       const adminFrontendUrl =
         this.configService.get<string>('discord.adminFrontendUrl') || '/admin';
@@ -500,7 +528,7 @@ export class AuthController {
 
   // ─── SSO (global browser session, cookie-based) ──────────────
   //
-  // GET  /auth/sso/session    → who is logged in via the mcid_sso cookie?
+  // GET  /auth/sso/session    → who is logged in via the environment-specific SSO cookie?
   // GET  /auth/sso/authorize  → SSO-aware authorize; skips Discord when valid
   // POST /auth/sso/logout     → destroy SSO + every project session
   // GET  /auth/sso/sessions   → list project sessions under this SSO cookie
@@ -510,7 +538,8 @@ export class AuthController {
   @ApiOperation({
     summary: 'Get current SSO session status',
     description:
-      'Reads the `mcid_sso` httpOnly cookie set after Discord login and ' +
+      'Reads the SSO httpOnly cookie (`mcid_sso` in development, ' +
+      '`__Host-mcid_sso` in production) set after Discord login and ' +
       'returns the authenticated member. Returns 401 with ' +
       '`{ authenticated: false }` when the cookie is missing or expired.',
   })
@@ -520,6 +549,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    this.clearLegacySsoCookie(req, res);
     const token = this.readSsoCookie(req);
     const resolved = await this.ssoService.resolveSession(token);
 
@@ -550,7 +580,8 @@ export class AuthController {
     description:
       'Recommended default for new "Login with Micro Club" buttons. Same ' +
       'query contract as `GET /auth/authorize`. If the caller has a valid ' +
-      '`mcid_sso` cookie, the Discord OAuth bounce is skipped and the ' +
+      'SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in ' +
+      'production), the Discord OAuth bounce is skipped and the ' +
       "browser is redirected straight to the platform's redirect_uri with " +
       '`?code=...&state=...`. Otherwise this falls back to the existing ' +
       '`/auth/authorize` flow (Discord OAuth).\n\n' +
@@ -575,6 +606,7 @@ export class AuthController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
+    this.clearLegacySsoCookie(req, res);
     const ssoToken = this.readSsoCookie(req);
     const resolved = await this.ssoService.resolveSession(ssoToken);
 
@@ -629,7 +661,8 @@ export class AuthController {
   @ApiOperation({
     summary: 'Destroy the global SSO session (log out everywhere)',
     description:
-      'Reads the `mcid_sso` httpOnly cookie, destroys the SSO session, ' +
+      'Reads the SSO httpOnly cookie (`mcid_sso` in development, ' +
+      '`__Host-mcid_sso` in production), destroys the SSO session, ' +
       'cascades to every project session for the same member, and clears ' +
       'the cookie. Idempotent — succeeds even if the cookie is missing.',
   })
@@ -640,6 +673,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<void> {
+    this.clearLegacySsoCookie(req, res);
     const token = this.readSsoCookie(req);
     if (token) {
       await this.ssoService.logout(token);
@@ -653,7 +687,8 @@ export class AuthController {
     summary: 'List active project sessions under the current SSO session',
     description:
       'Returns one entry per active (non-expired) project session for the ' +
-      'member identified by the `mcid_sso` cookie. Token material is never ' +
+      'member identified by the SSO cookie (`mcid_sso` in development, ' +
+      '`__Host-mcid_sso` in production). Token material is never ' +
       'returned. Returns 401 when the SSO cookie is missing or expired.',
   })
   @ApiOkResponse({ type: SsoProjectSessionListDto })
@@ -662,7 +697,9 @@ export class AuthController {
   })
   async ssoListSessions(
     @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<SsoProjectSessionListDto> {
+    this.clearLegacySsoCookie(req, res);
     const token = this.readSsoCookie(req);
     const resolved = await this.ssoService.resolveSession(token);
     if (!resolved) {

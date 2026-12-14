@@ -5,6 +5,7 @@
  * Skips the entire suite when DATABASE_URL is not set.
  */
 import { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import request from 'supertest';
 import { createTestApp } from './helpers/create-app';
 import {
@@ -38,6 +39,7 @@ import { hashSessionToken } from '../src/common/utils/session-token.util';
 import { hashSsoToken } from '../src/common/utils/sso-token.util';
 import { hashRefreshToken } from '../src/common/utils/refresh-token.util';
 import { AuditService } from '../src/modules/audit/audit.service';
+import { SsoService } from '../src/modules/auth/services/sso.service';
 
 const DB_URL = process.env.DATABASE_URL;
 
@@ -789,9 +791,133 @@ describeIf('/api/auth (e2e)', () => {
         expect(setCookie).toContain('mcid_sso=');
         expect(setCookie).toContain('expires=');
       });
+
+      it('rejects the legacy cookie and expires its host-only and domain variants', async () => {
+        const { memberId } = await seedAdminContext(db);
+        const { token } = await app.get(SsoService).issueSession(memberId);
+        const config = app.get(ConfigService);
+        const originalGet = config.get.bind(config);
+        const getSpy = jest
+          .spyOn(config, 'get')
+          .mockImplementation((key: string, ...args: unknown[]) => {
+            if (key === 'app.nodeEnv') return 'production' as never;
+            if (key === 'app.legacySsoCookieDomain')
+              return '.example.com' as never;
+            return (originalGet as (...values: unknown[]) => unknown)(
+              key,
+              ...args,
+            ) as never;
+          });
+
+        try {
+          const response = await request(app.getHttpServer())
+            .get('/api/auth/sso/session')
+            .set('Cookie', [`mcid_sso=${token}`])
+            .expect(401);
+
+          expect(response.body).toEqual({ authenticated: false });
+          const cookies = response.headers['set-cookie'] as unknown as string[];
+          const legacyClears = cookies.filter((cookie) =>
+            cookie.startsWith('mcid_sso='),
+          );
+          expect(legacyClears).toHaveLength(2);
+          expect(legacyClears[0]).not.toMatch(/domain=/i);
+          expect(legacyClears[1]).toMatch(/domain=\.example\.com/i);
+          for (const cookie of legacyClears) {
+            expect(cookie).toMatch(/expires=/i);
+            expect(cookie).toMatch(/path=\//i);
+            expect(cookie).toMatch(/secure/i);
+          }
+
+          const control = await request(app.getHttpServer())
+            .get('/api/auth/sso/session')
+            .set('Cookie', [`__Host-mcid_sso=${token}`])
+            .expect(200);
+
+          expect(control.body.authenticated).toBe(true);
+          expect(control.body.member.id).toBe(memberId);
+        } finally {
+          getSpy.mockRestore();
+        }
+      });
     });
 
     describe('GET /api/auth/sso/authorize', () => {
+      it('issues the SSO session directly through SsoService, then reuses it for project B without Discord', async () => {
+        const { memberId, serverId } = await seedAdminContext(db);
+        const projectA = await seedTestProject(db, serverId, {
+          name: 'SSO Project A',
+        });
+        const projectB = await seedTestProject(db, serverId, {
+          name: 'SSO Project B',
+        });
+        // Issue through the real service, as the Discord callback does after
+        // a successful login. This test does not make a live Discord request.
+        const { token } = await app.get(SsoService).issueSession(memberId);
+        const cookie = `mcid_sso=${token}`;
+
+        const projectALogin = await request(app.getHttpServer())
+          .get('/api/auth/sso/authorize')
+          .query({
+            client_id: projectA.id,
+            redirect_uri: 'http://localhost:4000/callback',
+            server_id: serverId,
+            state: 'csrf-project-a',
+          })
+          .set('Cookie', [cookie])
+          .expect(302);
+        expect(projectALogin.headers.location).not.toContain('discord.com');
+        const projectACode = new URL(
+          projectALogin.headers.location,
+        ).searchParams.get('code');
+        expect(projectACode).toBeTruthy();
+
+        const projectAExchange = await request(app.getHttpServer())
+          .post('/api/auth/token')
+          .set('X-API-Key', projectA.apiKey)
+          .send({
+            clientId: projectA.id,
+            code: projectACode,
+            redirectUri: 'http://localhost:4000/callback',
+          })
+          .expect(200);
+        expect(projectAExchange.body.token).toBeDefined();
+
+        const projectBLogin = await request(app.getHttpServer())
+          .get('/api/auth/sso/authorize')
+          .query({
+            client_id: projectB.id,
+            redirect_uri: 'http://localhost:4000/callback',
+            server_id: serverId,
+            state: 'csrf-project-b',
+          })
+          .set('Cookie', [cookie])
+          .expect(302);
+
+        const projectBLocation = new URL(projectBLogin.headers.location);
+        expect(projectBLocation.searchParams.get('code')).toBeTruthy();
+        expect(projectBLocation.searchParams.get('state')).toBe(
+          'csrf-project-b',
+        );
+        expect(projectBLocation.hostname).toBe('localhost');
+        expect(projectBLogin.headers.location).not.toContain('discord.com');
+
+        const projectBExchange = await request(app.getHttpServer())
+          .post('/api/auth/token')
+          .set('X-API-Key', projectB.apiKey)
+          .send({
+            clientId: projectB.id,
+            code: projectBLocation.searchParams.get('code'),
+            redirectUri: 'http://localhost:4000/callback',
+          })
+          .expect(200);
+        expect(projectBExchange.body.token).toBeDefined();
+        expect(projectBExchange.body.member.id).toBe(memberId);
+        expect(projectBExchange.body.token).not.toBe(
+          projectAExchange.body.token,
+        );
+      });
+
       it('with a valid SSO cookie, skips Discord and redirects straight to the platform with a code', async () => {
         const { memberId, serverId } = await seedAdminContext(db);
         const project = await seedTestProject(db, serverId, {

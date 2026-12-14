@@ -11,7 +11,7 @@ Project-scoped login (`/auth/authorize`), backend-to-backend session API (`/auth
 
 <Endpoint method="GET" path="/api/auth/authorize" />
 
-Always bounces through Discord OAuth, even if the browser already holds a valid `mcid_sso` cookie. Use this when you need fresh Discord consent (step-up auth, admin operations) or to keep a pre-SSO integration unchanged. For the default login button, prefer `GET /auth/sso/authorize` - it skips the Discord screen for returning users.
+Always bounces through Discord OAuth, even if the browser already holds a valid SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in production). Use this when you need fresh Discord consent (step-up auth, admin operations) or to keep a pre-SSO integration unchanged. For the default login button, prefer `GET /auth/sso/authorize` - it skips the Discord screen for returning users.
 
 The platform redirects the user here with `client_id`, `redirect_uri`, `server_id`, and `state` as query parameters. MCID validates the params, creates a short-lived auth request in the DB, sets an httpOnly cookie with the request ID, and redirects to Discord OAuth.
 
@@ -25,7 +25,7 @@ The platform redirects the user here with `client_id`, `redirect_uri`, `server_i
 | `redirect_uri` | query | `string` | yes | URI to redirect back to after authentication. Must be whitelisted for the project. |
 | `server_id` | query | `string` | yes | Discord server ID to verify membership against |
 | `state` | query | `string` | yes | Opaque state value passed through to the redirect. Use for CSRF protection. |
-| `prompt` | query | `"none"` | no | Silent login check, only honoured by `GET /auth/sso/authorize`. With `none`, a browser without a valid `mcid_sso` cookie is redirected back with `error=login_required` instead of being sent to Discord. |
+| `prompt` | query | `"none"` | no | Silent login check, only honoured by `GET /auth/sso/authorize`. With `none`, a browser without a valid SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in production) is redirected back with `error=login_required` instead of being sent to Discord. |
 
 **Responses**
 

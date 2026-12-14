@@ -234,9 +234,10 @@ The API reads `apps/api/.env`. Four of the values below (`PERMISSION_CACHE_TTL_M
 | `OAUTH_STATE_TTL_SEC` | no | `600` | How long the OAuth state is valid, in seconds. |
 | `CALLBACK_CODE_TTL_SEC` | no | `120` | How long the one-time code returned to a project is valid, in seconds. |
 | `SESSION_TTL_SEC` | no | `2592000` | The lifetime of a session, 30 days, in seconds. |
-| `SSO_COOKIE_NAME` | no | `mcid_sso` | The name of the single sign-on cookie. |
-| `SSO_COOKIE_DOMAIN` | no | none | The cookie's domain, such as `.microclub.example`, so subdomains share the login. |
 | `SSO_TTL_SEC` | no | `2592000` | The lifetime of the single sign-on session, in seconds. |
+| `LEGACY_SSO_COOKIE_DOMAIN` | no | none | Production only. The old cookie domain, as a hostname with an optional leading dot. MCID uses it only to clear the old `mcid_sso` cookie. Set it to the old `SSO_COOKIE_DOMAIN` value and remove `SSO_COOKIE_DOMAIN` in the same release. Remove it after `SSO_TTL_SEC` has elapsed, 30 days by default. |
+
+The SSO cookie is host-only on the MCID API host. It is named `mcid_sso` in development and `__Host-mcid_sso` in production. Production rejects a non-empty `SSO_COOKIE_DOMAIN` because a Domain cookie sends the member's sign-in to every subdomain. During migration, a browser with only the old cookie signs in with Discord once more. Clearing the cookie does not revoke tokens that someone already copied. MCID does not automatically revoke existing SSO sessions; an operator can manually remove affected rows from the `sso_sessions` table if an exposure is suspected. `SSO_COOKIE_NAME` is no longer read and is ignored if still set; the cookie name is fixed by `NODE_ENV`: `mcid_sso` in development and `__Host-mcid_sso` in production.
 
 ### Caches and limits
 
