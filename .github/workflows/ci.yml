@@ -351,6 +351,15 @@ jobs:
       # isolated by construction: clearAllTables() cannot truncate another
       # shard's rows and the Redis cache cannot be shared. --runInBand inside a
       # shard keeps the old in-file ordering. The previous serial run was 220s.
+      - name: Turn off synchronous commit for the test database
+        # Every test truncates and reseeds, so the WAL fsync is pure overhead and
+        # dominates the suite. This only trades crash durability, which a CI
+        # database does not need; committed data is still visible to every
+        # connection. Locally the same three suites went 24s -> 13s.
+        run: psql "$DATABASE_URL" -c "ALTER DATABASE mcid_test SET synchronous_commit = off"
+        env:
+          DATABASE_URL: postgresql://testuser:testpassword@localhost:5432/mcid_test
+
       - name: Run E2E tests (shard ${{ matrix.shard }}/6)
         run: pnpm turbo run test:e2e --filter=@mcid/api -- --shard=${{ matrix.shard }}/6
         env:
