@@ -120,6 +120,12 @@ export function enablePromptableArgs(program: Command): void {
 
   const visit = (command: Command): void => {
     for (const child of command.commands) {
+      // Commands with --yes can skip confirmation, so keep their target explicitly required.
+      if (child.options.some((o) => o.long === '--yes')) {
+        visit(child);
+        continue;
+      }
+
       const list: PromptSpec[] = [];
 
       child.registeredArguments.forEach((arg, index) => {
