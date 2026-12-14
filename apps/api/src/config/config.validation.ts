@@ -25,6 +25,28 @@ export const configValidationSchema = Joi.object({
     .valid('development', 'production', 'test')
     .default('development'),
   PORT: Joi.number().port().default(3000),
+  // The public address of the API and the token issuer (`<BASE_URL>/api`).
+  // Without it production would publish http://localhost:3000 as the issuer.
+  BASE_URL: Joi.when('NODE_ENV', {
+    is: 'production',
+    then: Joi.string()
+      .uri({ scheme: ['http', 'https'] })
+      .required()
+      .messages({
+        'any.required':
+          'BASE_URL is required in production. Set the public address of the API, for example https://mcid.microclub.dz',
+        'string.uri': 'BASE_URL must be an http or https URL',
+        'string.uriCustomScheme': 'BASE_URL must be an http or https URL',
+      }),
+    otherwise: Joi.string()
+      .uri({ scheme: ['http', 'https'] })
+      .allow('')
+      .optional()
+      .messages({
+        'string.uri': 'BASE_URL must be an http or https URL',
+        'string.uriCustomScheme': 'BASE_URL must be an http or https URL',
+      }),
+  }),
   DATABASE_URL: Joi.string().required().messages({
     'any.required':
       'DATABASE_URL is required — set postgresql://user:pass@host:5432/db',

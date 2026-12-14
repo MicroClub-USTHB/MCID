@@ -12,6 +12,7 @@ describe('configuration validation', () => {
     WEBHOOK_ENCRYPTION_KEY: 'a'.repeat(64),
     INBOUND_WEBHOOK_ENCRYPTION_KEY: 'b'.repeat(64),
     SIGNING_MASTER_KEY: Buffer.alloc(32, 1).toString('base64'),
+    BASE_URL: 'https://mcid.microclub.dz',
   };
 
   it('rejects SSO_COOKIE_DOMAIN in production with a migration explanation', () => {
@@ -86,5 +87,44 @@ describe('configuration validation', () => {
     });
 
     expect(error?.message).toContain(message);
+  });
+
+  it.each([
+    ['missing', undefined, 'BASE_URL is required in production'],
+    ['not a URL', 'mcid.microclub.dz', 'BASE_URL must be an http or https URL'],
+    [
+      'not http',
+      'ftp://mcid.microclub.dz',
+      'BASE_URL must be an http or https URL',
+    ],
+  ])('rejects a %s BASE_URL in production', (_, baseUrl, message) => {
+    // It is the token issuer: a missing one would make the discovery
+    // document name http://localhost:3000.
+    const { error } = configValidationSchema.validate({
+      ...requiredConfig,
+      NODE_ENV: 'production',
+      BASE_URL: baseUrl,
+    });
+
+    expect(error?.message).toContain(message);
+  });
+
+  it('accepts an https BASE_URL in production', () => {
+    const { error } = configValidationSchema.validate({
+      ...requiredConfig,
+      NODE_ENV: 'production',
+    });
+
+    expect(error).toBeUndefined();
+  });
+
+  it.each(['development', 'test'])('%s does not need BASE_URL', (env) => {
+    const { error } = configValidationSchema.validate({
+      ...requiredConfig,
+      NODE_ENV: env,
+      BASE_URL: undefined,
+    });
+
+    expect(error).toBeUndefined();
   });
 });
