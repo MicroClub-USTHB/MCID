@@ -1,8 +1,81 @@
 /* eslint-disable no-control-regex */
+import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, open, writeFile } from 'node:fs/promises';
+import { link, lstat, open, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { CliError, ExitCode } from '../errors.js';
 import { colors } from './tui.js';
+
+/** The remedy for a POSIX mode refusal, e.g. an existing `0644` `.env`. */
+export function chmodHint(path: string): string {
+  // Quote paths a shell would split or expand, so the hint stays copy-pasteable.
+  const shown = /^[^\s'"$`\\&|;*?~<>()[\]{}]+$/.test(path)
+    ? path
+    : `'${path.replace(/'/g, `'\\''`)}'`;
+  return `hint: run chmod 600 ${shown}`;
+}
+
+/**
+ * Writes `content` to a private (0600) temp file in the destination's own
+ * directory, syncs it, then installs it: `rename` over an existing file, or
+ * a no-clobber `link` when the destination must not exist yet. A failure
+ * before installation leaves the previous destination untouched; the temp
+ * file is removed on every failure path.
+ *
+ * `verify`, when given, runs after the temp file is complete and just
+ * before installation, so callers can recheck that the destination is
+ * still the file they validated.
+ */
+export async function writeFileAtomically(
+  path: string,
+  content: string,
+  options: { exists: boolean; verify?: () => Promise<void> },
+): Promise<void> {
+  const dir = dirname(path);
+  const tmp = join(dir, `.${basename(path)}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`);
+  let installed = false;
+  try {
+    const handle = await open(
+      tmp,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
+      0o600,
+    );
+    try {
+      if (process.platform !== 'win32') await handle.chmod(0o600);
+      const bytes = Buffer.from(content, 'utf8');
+      for (let offset = 0; offset < bytes.length;) {
+        const result = await handle.write(bytes, offset, bytes.length - offset, offset);
+        if (result.bytesWritten === 0) throw new Error(`Could not write "${path}"`);
+        offset += result.bytesWritten;
+      }
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await options.verify?.();
+    if (options.exists) {
+      await rename(tmp, path);
+    } else {
+      try {
+        // link() is atomic and fails rather than clobbering a destination
+        // that appeared while the temp file was being written.
+        await link(tmp, path);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+          throw new CliError(
+            `"${path}" appeared while saving; refusing to overwrite it`,
+            ExitCode.Rejected,
+          );
+        }
+        throw error;
+      }
+      await rm(tmp, { force: true });
+    }
+    installed = true;
+  } finally {
+    if (!installed) await rm(tmp, { force: true }).catch(() => undefined);
+  }
+}
 
 /**
  * Writes an exported report owner-only (0600) and refuses to clobber an
@@ -30,26 +103,37 @@ export async function writeExportFile(path: string, content: string, force = fal
       ExitCode.Rejected,
     );
   }
-  const handle = await open(path, constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0));
-  try {
-    const current = await handle.stat();
-    if (
-      !current.isFile() ||
-      current.nlink !== 1 ||
-      current.ino !== before.ino ||
-      current.dev !== before.dev ||
-      (process.platform !== 'win32' && (current.mode & 0o777) !== 0o600)
-    ) {
-      throw new CliError(
-        'Export destination changed or is not private (mode 0600)',
-        ExitCode.Rejected,
-      );
-    }
-    await handle.truncate(0);
-    await handle.writeFile(content, 'utf8');
-  } finally {
-    await handle.close();
+  if (process.platform !== 'win32' && (before.mode & 0o777) !== 0o600) {
+    throw new CliError(
+      `Export destination is not private (mode 0600)\n  ${chmodHint(path)}`,
+      ExitCode.Rejected,
+    );
   }
+  await writeFileAtomically(path, content, {
+    exists: true,
+    verify: async () => {
+      const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      try {
+        const current = await handle.stat();
+        if (
+          !current.isFile() ||
+          current.nlink !== 1 ||
+          current.ino !== before.ino ||
+          current.dev !== before.dev
+        ) {
+          throw new CliError('Export destination changed during writing', ExitCode.Rejected);
+        }
+        if (process.platform !== 'win32' && (current.mode & 0o777) !== 0o600) {
+          throw new CliError(
+            `Export destination is not private (mode 0600)\n  ${chmodHint(path)}`,
+            ExitCode.Rejected,
+          );
+        }
+      } finally {
+        await handle.close();
+      }
+    },
+  });
 }
 
 export type OutputFormat = 'table' | 'json' | 'csv' | 'quiet';

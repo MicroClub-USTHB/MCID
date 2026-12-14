@@ -58,11 +58,10 @@ mcid-cli settings reset
 
 ```bash
 mcid-cli discord-webhook list --project portal
-mcid-cli discord-webhook list --project portal -o csv --all
 mcid-cli discord-webhook get 1a2b3c
 mcid-cli discord-webhook delete 1a2b3c
 ```
 
-> File-safety limits: the hard-link and mode checks are best-effort with a TOCTOU window. Concurrent writers are not locked out, and a write failure after truncation can leave a partial file. Windows ACLs are not checked.
+> File-safety limits: the hard-link and mode checks are best-effort with a TOCTOU window and concurrent writers are not locked out, Windows ACLs are not checked. Replacements are written to a private temporary file in the same directory and renamed into place, so a failed write leaves the previous file intact.
 
 Source: `apps/cli/src/commands/ops.ts`.

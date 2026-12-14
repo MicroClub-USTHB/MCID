@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, writeFile, chmod, symlink, link } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, writeFile, chmod, symlink, link } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -265,7 +265,7 @@ describe('project create', () => {
     );
     expect(result.exitCode).not.toBe(0);
     expect(JSON.parse(result.stdout).apiKey).toBe(secret);
-    expect(result.stderr).toContain('granting server access failed');
+    expect(result.stderr).toContain('granting server access failed for "Micro Club" (HTTP 403)');
     expect(result.stderr).toContain('redirect URI setup failed');
     expect(result.stderr).not.toContain(secret);
     expect(result.stderr).not.toContain('unexpected sensitive value');
@@ -295,6 +295,7 @@ describe('project create', () => {
       await chmod(target, 0o644);
       const insecure = await runCli(['project', 'create', '--name', 'Portal', '--env-out', target]);
       expect(insecure.exitCode).not.toBe(0);
+      expect(insecure.stderr).toContain(`hint: run chmod 600 ${target}`);
       expect(insecure.requests.some((r) => r.method === 'POST')).toBe(false);
       const link = join(tmp, 'link');
       await symlink(target, link);
@@ -386,6 +387,48 @@ describe('project create', () => {
     expect(result.stderr).toContain('Project was created');
     expect(await readFile(target, 'utf8')).toBe('OTHER=changed\n');
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'leaves the existing env file intact when saving fails',
+    async () => {
+      const tmp = await mkdtemp(join(tmpdir(), 'mcid-writefail-'));
+      const target = join(tmp, '.env');
+      await writeFile(target, 'OTHER=value\nMCID_API_KEY=old\n', { mode: 0o600 });
+      let result;
+      try {
+        result = await runCli(
+          [
+            'project',
+            'create',
+            '--name',
+            'Portal',
+            '--json',
+            '--reveal',
+            '--env-out',
+            target,
+            '--force',
+          ],
+          {
+            routes: baseRoutes({
+              'POST /admin/projects': async () => {
+                // Directory becomes unwritable, so creating the replacement
+                // file fails; the original must survive untouched.
+                await chmod(tmp, 0o555);
+                return json({ apiKey: 'mcid_live_onceonlykey123', project: projectRecord }, 201);
+              },
+            }),
+          },
+        );
+      } finally {
+        await chmod(tmp, 0o755);
+      }
+      expect(result.exitCode).not.toBe(0);
+      expect(JSON.parse(result.stdout).apiKey).toBe('mcid_live_onceonlykey123');
+      expect(result.stderr).toContain('environment file could not be saved');
+      expect(await readFile(target, 'utf8')).toBe('OTHER=value\nMCID_API_KEY=old\n');
+      expect(await readdir(tmp)).toEqual(['.env']);
+    },
+  );
 
   it('updates an existing private env file when --force is specified', async () => {
     const tmp = await mkdtemp(join(tmpdir(), 'mcid-force-'));

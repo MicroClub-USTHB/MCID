@@ -2,7 +2,7 @@ import { chmod, link, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { formatAge, formatDate, printJson, toCsv, writeExportFile } from './output.js';
+import { chmodHint, formatAge, formatDate, printJson, toCsv, writeExportFile } from './output.js';
 
 describe('output formatters', () => {
   it('formats relative ages cleanly', () => {
@@ -30,6 +30,13 @@ describe('output formatters', () => {
     expect(csv).toContain('id,name,note');
     expect(csv).toContain('1,Alpha,simple');
     expect(csv).toContain('2,"Beta, with comma","quoted ""quote"""');
+  });
+});
+
+describe('chmodHint', () => {
+  it('quotes paths a shell would split', () => {
+    expect(chmodHint('/tmp/.env')).toBe('hint: run chmod 600 /tmp/.env');
+    expect(chmodHint('/mnt/New Volume/.env')).toBe("hint: run chmod 600 '/mnt/New Volume/.env'");
   });
 });
 
@@ -78,7 +85,9 @@ describe('writeExportFile', () => {
       expect(await readFile(target, 'utf8')).toBe('old');
       await rm(alias);
       await chmod(target, 0o644);
-      await expect(writeExportFile(target, 'secret', true)).rejects.toThrow();
+      await expect(writeExportFile(target, 'secret', true)).rejects.toMatchObject({
+        message: expect.stringContaining(`hint: run chmod 600 ${target}`),
+      });
       expect(await readFile(target, 'utf8')).toBe('old');
       await chmod(target, 0o600);
       await link(target, alias);
@@ -95,6 +104,27 @@ describe('writeExportFile', () => {
       await expect(writeExportFile('/dev/null', 'secret', true)).rejects.toMatchObject({
         message: expect.stringContaining('regular file'),
       });
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'leaves the existing report intact when the replacement cannot be created',
+    async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'mcid-export-writefail-'));
+      try {
+        const target = join(dir, 'report.csv');
+        await writeFile(target, 'old', { mode: 0o600 });
+        await chmod(dir, 0o555);
+        try {
+          await expect(writeExportFile(target, 'new', true)).rejects.toThrow();
+        } finally {
+          await chmod(dir, 0o755);
+        }
+        expect(await readFile(target, 'utf8')).toBe('old');
+      } finally {
+        await chmod(dir, 0o755).catch(() => undefined);
+        await rm(dir, { recursive: true, force: true });
+      }
     },
   );
 

@@ -32,6 +32,7 @@ export function mapApiError(
     return new CliError(
       `MCID rejected the session (invalid or expired)\n  hint: run \`mcid-cli login --profile ${profile}\``,
       ExitCode.Auth,
+      status,
     );
   }
 
@@ -40,6 +41,7 @@ export function mapApiError(
     return new CliError(
       `Access denied: ${msg}\n  hint: check your admin permissions with \`mcid-cli access explain\``,
       ExitCode.Auth,
+      status,
     );
   }
 
@@ -48,6 +50,7 @@ export function mapApiError(
     return new CliError(
       `Not found: ${target}${detail ? ` (${detail})` : ''}\n  hint: verify the identifier or run \`mcid-cli ${resource} list\``,
       ExitCode.NotFound,
+      status,
     );
   }
 
@@ -55,6 +58,7 @@ export function mapApiError(
     return new CliError(
       `Conflict: ${detail || `${resource} conflict`}\n  hint: check existing records before creating or updating`,
       ExitCode.Rejected,
+      status,
     );
   }
 
@@ -62,6 +66,7 @@ export function mapApiError(
     return new CliError(
       `Invalid request: ${detail || 'validation failed'}\n  hint: check your input flags and schema`,
       ExitCode.Rejected,
+      status,
     );
   }
 
@@ -70,11 +75,13 @@ export function mapApiError(
     return new CliError(
       `Rate limited by MCID server${retry}\n  hint: please wait before retrying this command`,
       ExitCode.Unexpected,
+      status,
     );
   }
 
   return new CliError(
     `MCID server error (HTTP ${status})${detail ? `: ${detail}` : ''}`,
     ExitCode.Unexpected,
+    status,
   );
 }

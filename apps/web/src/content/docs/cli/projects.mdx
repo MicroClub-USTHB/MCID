@@ -73,6 +73,6 @@ mcid-cli project access log --project portal
 `grant` validates `--scope` and `--operation` against the shared contracts before any
 request. When you omit `--operation` it keeps the operations the grant already has.
 
-> File-safety limits: the hard-link and mode checks are best-effort with a TOCTOU window. Concurrent writers are not locked out, and a write failure after truncation can leave a partial file. Windows ACLs are not checked.
+> File-safety limits: the hard-link and mode checks are best-effort with a TOCTOU window and concurrent writers are not locked out, Windows ACLs are not checked. Replacements are written to a private temporary file in the same directory and renamed into place, so a failed write leaves the previous file intact.
 
 Source: `apps/cli/src/commands/project.ts`, `apps/cli/src/commands/dev.ts`.
