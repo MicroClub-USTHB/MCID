@@ -29,7 +29,10 @@ permissions:
   packages: write
 
 jobs:
-  lint-and-test:
+  # Independent gates. Each job installs from the warm pnpm store and runs one
+  # concern, so a lint failure is reported in under a minute instead of waiting
+  # behind the full test run, and no check waits for an unrelated one.
+  lint-and-typecheck:
     runs-on: ubuntu-latest
 
     steps:
@@ -53,8 +56,135 @@ jobs:
       - name: Run linter and type checks
         run: pnpm turbo run lint typecheck
 
+  unit-api:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Coverage is a gate here (apps/api/jest.config.cjs coverageThreshold), so
+      # this suite is not sharded: a shard would only cover part of the code and
+      # fail thresholds that the full run passes.
       - name: Run unit tests with coverage
-        run: pnpm turbo run test:ci
+        run: pnpm turbo run test:ci --filter=@mcid/api
+
+      - name: Upload coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-api
+          path: apps/api/coverage/
+          retention-days: 7   # Auto-delete after 7 days to save storage
+
+  unit-web:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # jsdom + userEvent dominate this suite (~124s on one runner). Vitest
+      # splits test files across shards, so every test still runs exactly once.
+      # No coverage threshold is configured for apps/web, so partial per-shard
+      # coverage reports are safe.
+      - name: Run unit tests with coverage (shard ${{ matrix.shard }}/4)
+        run: pnpm --filter @mcid/web run test:ci -- --shard=${{ matrix.shard }}/4
+
+      - name: Upload coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-web-${{ matrix.shard }}
+          path: apps/web/coverage/
+          retention-days: 7
+
+  unit-others:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run unit tests with coverage
+        run: pnpm turbo run test:ci --filter=@mcid/form-schema --filter=mcid-cli
+
+      - name: Upload coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-others
+          path: |
+            apps/cli/coverage/
+            packages/form-schema/coverage/
+          retention-days: 7
+
+  build-and-check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Build all packages
         run: pnpm turbo run build
@@ -90,17 +220,38 @@ jobs:
             exit 1
           fi
 
-      - name: Upload coverage reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage-report
-          path: apps/*/coverage/
-          retention-days: 7   # Auto-delete after 7 days to save storage
-
-  e2e-tests:
+  # Kept as a single stable check name: branch protection and build-and-push
+  # refer to it. It only fans in the parallel checks above.
+  lint-and-test:
     runs-on: ubuntu-latest
-    needs: lint-and-test
+    needs: [lint-and-typecheck, unit-api, unit-web, unit-others, build-and-check]
+    if: always()
+
+    steps:
+      - name: Require every parallel check
+        env:
+          LINT_AND_TYPECHECK: ${{ needs.lint-and-typecheck.result }}
+          UNIT_API: ${{ needs.unit-api.result }}
+          UNIT_WEB: ${{ needs.unit-web.result }}
+          UNIT_OTHERS: ${{ needs.unit-others.result }}
+          BUILD_AND_CHECK: ${{ needs.build-and-check.result }}
+        run: |
+          set -euo pipefail
+          failed=0
+          for result in "$LINT_AND_TYPECHECK" "$UNIT_API" "$UNIT_WEB" "$UNIT_OTHERS" "$BUILD_AND_CHECK"; do
+            if [ "$result" != "success" ]; then
+              echo "::error::a required check finished as '$result'"
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+  e2e:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     services:
       postgres:
         image: postgres:16-alpine
@@ -191,8 +342,12 @@ jobs:
         env:
           DATABASE_URL: postgresql://testuser:testpassword@localhost:5432/mcid_test
 
-      - name: Run E2E tests
-        run: pnpm turbo run test:e2e --filter=@mcid/api
+      # Every runner gets its own Postgres and Redis service, so the specs are
+      # isolated by construction: clearAllTables() cannot truncate another
+      # shard's rows and the Redis cache cannot be shared. --runInBand inside a
+      # shard keeps the old in-file ordering. The previous serial run was 220s.
+      - name: Run E2E tests (shard ${{ matrix.shard }}/6)
+        run: pnpm turbo run test:e2e --filter=@mcid/api -- --shard=${{ matrix.shard }}/6
         env:
           NODE_ENV: test
           DATABASE_URL: postgresql://testuser:testpassword@localhost:5432/mcid_test
@@ -202,6 +357,21 @@ jobs:
           MC_GUILD_ID: ${{ secrets.MC_GUILD_ID }}
           APP_PORT: 3000
           PORT: 3000
+
+  # Stable check name for branch protection and build-and-push. The matrix job
+  # above reports one check per shard.
+  e2e-tests:
+    runs-on: ubuntu-latest
+    needs: e2e
+    if: always()
+
+    steps:
+      - name: Require every e2e shard
+        run: |
+          if [ "${{ needs.e2e.result }}" != "success" ]; then
+            echo "::error::one or more e2e shards finished as '${{ needs.e2e.result }}'"
+            exit 1
+          fi
 
   build-and-push:
     runs-on: ubuntu-latest
