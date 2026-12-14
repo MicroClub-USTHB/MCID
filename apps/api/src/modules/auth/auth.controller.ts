@@ -31,6 +31,7 @@ import {
   ApiBody,
   ApiExcludeEndpoint,
 } from '@nestjs/swagger';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { ConfigService } from '@nestjs/config';
 import { AuthService, type AuthorizeFailure } from './auth.service';
@@ -77,6 +78,22 @@ import {
 
 type RequestWithProject = Request & { project?: { id: string } };
 
+/**
+ * Each login gets its own cookie, named after the start of its state's hash,
+ * so logins started at the same time in one browser do not replace each
+ * other's. In production the `__Host-` prefix makes browsers refuse a copy
+ * planted by a sibling subdomain (it must be `Secure`, have `Path=/` and no
+ * `Domain`). Over http in development the prefix is unusable.
+ */
+const LOGIN_STATE_COOKIE = 'mcid_login_state';
+const LOGIN_STATE_NAME_HASH_CHARS = 16;
+
+const ANOTHER_BROWSER =
+  'This sign-in was started in another browser or has expired. Please sign in again.';
+
+const hashLoginState = (state: string): string =>
+  createHash('sha256').update(state).digest('hex');
+
 @ApiTags('Authentication')
 @Controller('auth')
 export class AuthController {
@@ -106,6 +123,57 @@ export class AuthController {
 
   private get isProduction(): boolean {
     return this.configService.get<string>('app.nodeEnv') === 'production';
+  }
+
+  /**
+   * The cookie of the login of `state`: its name, value (the state's hash)
+   * and path, the same to set, read and clear.
+   */
+  private loginStateCookie(state: string): {
+    name: string;
+    value: string;
+    path: string;
+  } {
+    const value = hashLoginState(state);
+    const name = `${LOGIN_STATE_COOKIE}_${value.slice(0, LOGIN_STATE_NAME_HASH_CHARS)}`;
+    return this.isProduction
+      ? { name: `__Host-${name}`, value, path: '/' }
+      : { name, value, path: `/${this.apiPrefix}/auth` };
+  }
+
+  /**
+   * Ties a Discord login to the browser that starts it: the callback only
+   * accepts a state whose hash this browser holds (RFC 6749 section 10.12).
+   */
+  private setLoginStateCookie(res: Response, discordUrl: string): void {
+    const state = new URL(discordUrl).searchParams.get('state');
+    if (!state) return;
+    const { name, value, path } = this.loginStateCookie(state);
+    res.cookie(name, value, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: this.isProduction,
+      // Lives as long as a login state (OAUTH_STATE_TTL_SEC, see AuthService).
+      maxAge: this.configService.get<number>('app.oauthStateTtlSec')! * 1000,
+      path,
+    });
+  }
+
+  /**
+   * Whether this browser started the login of `state`. Clears that login's
+   * cookie, and only that one.
+   */
+  private startedHere(req: Request, res: Response, state: string): boolean {
+    if (typeof state !== 'string') return false;
+    const { name, value, path } = this.loginStateCookie(state);
+    const held = (req.cookies as Record<string, string> | undefined)?.[name];
+    res.clearCookie(name, { path, secure: this.isProduction });
+    if (typeof held !== 'string') return false;
+    const expected = Buffer.from(value);
+    const actual = Buffer.from(held);
+    return (
+      actual.length === expected.length && timingSafeEqual(actual, expected)
+    );
   }
 
   private setSsoCookie(res: Response, token: string): void {
@@ -303,6 +371,7 @@ export class AuthController {
       authRequest.state,
     );
 
+    this.setLoginStateCookie(res, result.url);
     return res.redirect(result.url);
   }
 
@@ -350,6 +419,9 @@ export class AuthController {
             ),
           );
         }
+        if (!this.startedHere(req, res, state)) {
+          throw new Error(ANOTHER_BROWSER);
+        }
 
         const result = await this.adminAuthService.handleAdminDiscordCallback(
           code,
@@ -378,6 +450,10 @@ export class AuthController {
       }
     }
 
+    if (!this.startedHere(req, res, state)) {
+      const { html } = buildErrorPage('invalid_request', ANOTHER_BROWSER);
+      return res.status(HttpStatus.BAD_REQUEST).type('html').send(html);
+    }
     const result = await this.authService.handleDiscordCallback(code, state);
     // On a successful member login, mint a global SSO session so subsequent
     // project logins can skip the Discord bounce.
@@ -917,6 +993,7 @@ export class AuthController {
       codeChallenge: query.code_challenge,
       codeChallengeMethod: query.code_challenge_method,
     });
+    this.setLoginStateCookie(res, result.url);
     const accept = req.headers.accept || '';
 
     if (accept.includes('text/html')) {
@@ -977,6 +1054,9 @@ export class AuthController {
             extractClientInfo(req),
           ),
         );
+      }
+      if (!this.startedHere(req, res, state)) {
+        throw new Error(ANOTHER_BROWSER);
       }
 
       const result = await this.adminAuthService.handleAdminDiscordCallback(

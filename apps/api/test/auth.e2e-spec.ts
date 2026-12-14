@@ -692,9 +692,23 @@ describeIf('/api/auth (e2e)', () => {
         },
       ]);
 
+      // The browser that started the login holds a cookie for its state.
+      const loginStateCookie = (
+        discordRes.headers['set-cookie'] as unknown as string[]
+      ).find((c: string) => c.startsWith('mcid_login_state_'))!;
+      expect(loginStateCookie).toBeTruthy();
+
+      // Another browser presenting the same callback URL is refused.
+      const foreignRes = await request(app.getHttpServer())
+        .get('/api/auth/discord/callback')
+        .query({ code: 'discord-auth-code-e2e', state: oauthState })
+        .expect(400);
+      expect(foreignRes.headers.location).toBeUndefined();
+
       // Step 4: GET /auth/discord/callback → redirects to platform with code
       const callbackRes = await request(app.getHttpServer())
         .get('/api/auth/discord/callback')
+        .set('Cookie', loginStateCookie)
         .query({ code: 'discord-auth-code-e2e', state: oauthState })
         .expect(302);
 
@@ -722,6 +736,67 @@ describeIf('/api/auth (e2e)', () => {
       expect(row.redirectUri).toBe('http://localhost:4000/callback');
       expect(row.used).toBe(false);
       expect(new Date(row.expiresAt).getTime()).toBeGreaterThan(Date.now());
+    });
+  });
+
+  // ─── GET /api/auth/admin/discord/callback ────────────────────
+  // An admin state lands on either callback route.
+
+  describe.each([
+    '/api/auth/admin/discord/callback',
+    '/api/auth/discord/callback',
+  ])('admin login through %s', (callbackPath) => {
+    const startAdminLogin = async () => {
+      const res = await request(app.getHttpServer())
+        .get('/api/auth/admin/discord')
+        .set('Accept', 'text/html')
+        .expect(302);
+      const state = new URL(res.headers.location).searchParams.get('state')!;
+      const loginStateCookie = (
+        res.headers['set-cookie'] as unknown as string[]
+      ).find((c: string) => c.startsWith('mcid_login_state_'))!;
+      expect(loginStateCookie).toBeTruthy();
+      return { state, cookieName: loginStateCookie.split('=')[0] };
+    };
+
+    // Refused before MCID talks to Discord: the token exchange stays unused.
+    const expectRefused = (res: request.Response, discord: nock.Scope) => {
+      expect(
+        new URL(res.headers.location, 'http://x').searchParams.get('error'),
+      ).toBe(
+        'This sign-in was started in another browser or has expired. Please sign in again.',
+      );
+      expect(String(res.headers['set-cookie'] ?? '')).not.toContain(
+        'admin_session=',
+      );
+      expect(discord.isDone()).toBe(false);
+    };
+
+    it('refuses a browser without the login state cookie', async () => {
+      const { state } = await startAdminLogin();
+      nock.cleanAll();
+      const discord = mockDiscordToken();
+
+      const res = await request(app.getHttpServer())
+        .get(callbackPath)
+        .query({ code: 'discord-admin-code-e2e', state })
+        .expect(302);
+
+      expectRefused(res, discord);
+    });
+
+    it('refuses a browser whose login state cookie does not match', async () => {
+      const { state, cookieName } = await startAdminLogin();
+      nock.cleanAll();
+      const discord = mockDiscordToken();
+
+      const res = await request(app.getHttpServer())
+        .get(callbackPath)
+        .set('Cookie', `${cookieName}=${'0'.repeat(64)}`)
+        .query({ code: 'discord-admin-code-e2e', state })
+        .expect(302);
+
+      expectRefused(res, discord);
     });
   });
 
