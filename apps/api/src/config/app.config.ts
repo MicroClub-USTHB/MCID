@@ -39,7 +39,6 @@ export default registerAs('app', () => ({
   signingKeyKeepAfterHours:
     Number(process.env.SIGNING_KEY_KEEP_AFTER_HOURS) || 24,
   // SSO — global browser session shared across projects
-  ssoCookieName: process.env.SSO_COOKIE_NAME || 'mcid_sso',
-  ssoCookieDomain: process.env.SSO_COOKIE_DOMAIN || undefined,
+  legacySsoCookieDomain: process.env.LEGACY_SSO_COOKIE_DOMAIN || undefined,
   ssoTtlSec: Number(process.env.SSO_TTL_SEC) || 30 * 24 * 60 * 60, // 30 days
 }));

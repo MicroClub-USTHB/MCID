@@ -1233,7 +1233,7 @@ export interface paths {
         };
         /**
          * Initiate authorization request (legacy / force re-auth)
-         * @description Always bounces through Discord OAuth, even if the browser already holds a valid `mcid_sso` cookie. Use this when you need fresh Discord consent (step-up auth, admin operations) or to keep a pre-SSO integration unchanged. For the default login button, prefer `GET /auth/sso/authorize` — it skips the Discord screen for returning users.
+         * @description Always bounces through Discord OAuth, even if the browser already holds a valid SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in production). Use this when you need fresh Discord consent (step-up auth, admin operations) or to keep a pre-SSO integration unchanged. For the default login button, prefer `GET /auth/sso/authorize` — it skips the Discord screen for returning users.
          *
          *     The platform redirects the user here with `client_id`, `redirect_uri`, `server_id`, and `state` as query parameters. MCID validates the params, creates a short-lived auth request in the DB, sets an httpOnly cookie with the request ID, and redirects to Discord OAuth.
          */
@@ -1377,7 +1377,7 @@ export interface paths {
         };
         /**
          * Initiate authorization request (SSO-aware — recommended)
-         * @description Recommended default for new "Login with Micro Club" buttons. Same query contract as `GET /auth/authorize`. If the caller has a valid `mcid_sso` cookie, the Discord OAuth bounce is skipped and the browser is redirected straight to the platform's redirect_uri with `?code=...&state=...`. Otherwise this falls back to the existing `/auth/authorize` flow (Discord OAuth).
+         * @description Recommended default for new "Login with Micro Club" buttons. Same query contract as `GET /auth/authorize`. If the caller has a valid SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in production), the Discord OAuth bounce is skipped and the browser is redirected straight to the platform's redirect_uri with `?code=...&state=...`. Otherwise this falls back to the existing `/auth/authorize` flow (Discord OAuth).
          *
          *     Use `GET /auth/authorize` instead when you need to force a fresh Discord consent.
          *
@@ -1403,7 +1403,7 @@ export interface paths {
         put?: never;
         /**
          * Destroy the global SSO session (log out everywhere)
-         * @description Reads the `mcid_sso` httpOnly cookie, destroys the SSO session, cascades to every project session for the same member, and clears the cookie. Idempotent — succeeds even if the cookie is missing.
+         * @description Reads the SSO httpOnly cookie (`mcid_sso` in development, `__Host-mcid_sso` in production), destroys the SSO session, cascades to every project session for the same member, and clears the cookie. Idempotent — succeeds even if the cookie is missing.
          */
         post: operations["AuthController_ssoLogout"];
         delete?: never;
@@ -1421,7 +1421,7 @@ export interface paths {
         };
         /**
          * Get current SSO session status
-         * @description Reads the `mcid_sso` httpOnly cookie set after Discord login and returns the authenticated member. Returns 401 with `{ authenticated: false }` when the cookie is missing or expired.
+         * @description Reads the SSO httpOnly cookie (`mcid_sso` in development, `__Host-mcid_sso` in production) set after Discord login and returns the authenticated member. Returns 401 with `{ authenticated: false }` when the cookie is missing or expired.
          */
         get: operations["AuthController_ssoSession"];
         put?: never;
@@ -1441,7 +1441,7 @@ export interface paths {
         };
         /**
          * List active project sessions under the current SSO session
-         * @description Returns one entry per active (non-expired) project session for the member identified by the `mcid_sso` cookie. Token material is never returned. Returns 401 when the SSO cookie is missing or expired.
+         * @description Returns one entry per active (non-expired) project session for the member identified by the SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in production). Token material is never returned. Returns 401 when the SSO cookie is missing or expired.
          */
         get: operations["AuthController_ssoListSessions"];
         put?: never;
@@ -7930,7 +7930,7 @@ export interface operations {
                 server_id: string;
                 /** @description Opaque state value passed through to the redirect. Use for CSRF protection. */
                 state: string;
-                /** @description Silent login check, only honoured by `GET /auth/sso/authorize`. With `none`, a browser without a valid `mcid_sso` cookie is redirected back with `error=login_required` instead of being sent to Discord. */
+                /** @description Silent login check, only honoured by `GET /auth/sso/authorize`. With `none`, a browser without a valid SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in production) is redirected back with `error=login_required` instead of being sent to Discord. */
                 prompt?: "none";
             };
             header?: never;
@@ -8164,7 +8164,7 @@ export interface operations {
                 server_id: string;
                 /** @description Opaque state value passed through to the redirect. Use for CSRF protection. */
                 state: string;
-                /** @description Silent login check, only honoured by `GET /auth/sso/authorize`. With `none`, a browser without a valid `mcid_sso` cookie is redirected back with `error=login_required` instead of being sent to Discord. */
+                /** @description Silent login check, only honoured by `GET /auth/sso/authorize`. With `none`, a browser without a valid SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in production) is redirected back with `error=login_required` instead of being sent to Discord. */
                 prompt?: "none";
             };
             header?: never;

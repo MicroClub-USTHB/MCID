@@ -1,6 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { UnauthorizedException } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
+import cookieParser from 'cookie-parser';
+import express from 'express';
+import request from 'supertest';
 import { AuthController } from './auth.controller';
 import { ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service';
@@ -63,8 +66,12 @@ const mockRes = () => ({
 
 describe('AuthController', () => {
   let controller: AuthController;
+  let nodeEnv = 'development';
+  let legacySsoCookieDomain: string | undefined;
 
   beforeEach(async () => {
+    nodeEnv = 'development';
+    legacySsoCookieDomain = undefined;
     mockAdminAuthService.hasValidAdminState.mockResolvedValue(false);
 
     const module: TestingModule = await Test.createTestingModule({
@@ -82,8 +89,9 @@ describe('AuthController', () => {
           useValue: {
             get: (key: string) => {
               if (key === 'app.apiPrefix') return 'api';
-              if (key === 'app.ssoCookieName') return 'mcid_sso';
-              if (key === 'app.ssoCookieDomain') return undefined;
+              if (key === 'app.nodeEnv') return nodeEnv;
+              if (key === 'app.legacySsoCookieDomain')
+                return legacySsoCookieDomain;
               if (key === 'app.ssoTtlSec') return 60;
               return 'development';
             },
@@ -108,6 +116,46 @@ describe('AuthController', () => {
   // ── authorize ───────────────────────────────────────────────────────
 
   describe('authorize', () => {
+    it('clears both legacy cookie variants before redirecting when only the old cookie is present', async () => {
+      nodeEnv = 'production';
+      legacySsoCookieDomain = '.example.com';
+      mockAuthService.authorize.mockResolvedValue({
+        ok: true,
+        requestId: 'req-uuid-123',
+      });
+      const httpApp = express();
+      httpApp.use(cookieParser());
+      httpApp.get('/auth/authorize', (req, res) =>
+        controller.authorize(
+          {
+            client_id: 'project-uuid',
+            redirect_uri: 'http://localhost/callback',
+            server_id: '123456789',
+            state: 'csrf-token',
+          },
+          res,
+          req,
+        ),
+      );
+
+      const response = await request(httpApp)
+        .get('/auth/authorize')
+        .set('Cookie', 'mcid_sso=legacy-token')
+        .expect(302);
+      const legacyClears = (response.headers['set-cookie'] as string[]).filter(
+        (cookie) => cookie.startsWith('mcid_sso='),
+      );
+
+      expect(legacyClears).toHaveLength(2);
+      expect(legacyClears[0]).not.toMatch(/domain=/i);
+      expect(legacyClears[1]).toMatch(/domain=\.example\.com/i);
+      for (const cookie of legacyClears) {
+        expect(cookie).toMatch(/expires=/i);
+        expect(cookie).toMatch(/path=\//i);
+        expect(cookie).toMatch(/secure/i);
+      }
+    });
+
     it('creates auth request, sets cookie, and redirects to /auth/discord', async () => {
       mockAuthService.authorize.mockResolvedValue({
         ok: true,
@@ -124,9 +172,34 @@ describe('AuthController', () => {
       expect(res.cookie).toHaveBeenCalledWith(
         'mcid_auth_req',
         'req-uuid-123',
-        expect.objectContaining({ httpOnly: true, sameSite: 'lax' }),
+        expect.objectContaining({ httpOnly: true, sameSite: 'lax', path: '/' }),
       );
+      expect(res.cookie.mock.calls[0][2]).not.toHaveProperty('domain');
       expect(res.redirect).toHaveBeenCalledWith('/api/auth/discord');
+    });
+
+    it('sets mcid_auth_req host-only with Path=/ and Secure in production', async () => {
+      nodeEnv = 'production';
+      mockAuthService.authorize.mockResolvedValue({
+        ok: true,
+        requestId: 'req-uuid-prod',
+      });
+      const res = mockRes();
+
+      await controller.authorize(
+        {
+          client_id: 'project-uuid',
+          redirect_uri: 'http://localhost/callback',
+          server_id: '123456789',
+          state: 'csrf-token',
+        },
+        res as any,
+        { headers: {}, cookies: {} } as any,
+      );
+
+      const [, , options] = res.cookie.mock.calls[0];
+      expect(options).toMatchObject({ secure: true, path: '/' });
+      expect(options).not.toHaveProperty('domain');
     });
 
     it('redirects error to client when redirect_uri was validated', async () => {
@@ -305,7 +378,9 @@ describe('AuthController', () => {
       expect(mockAuthService.consumeAuthRequest).toHaveBeenCalledWith(
         'req-uuid-123',
       );
-      expect(res.clearCookie).toHaveBeenCalledWith('mcid_auth_req');
+      expect(res.clearCookie).toHaveBeenCalledWith('mcid_auth_req', {
+        path: '/',
+      });
       expect(res.redirect).toHaveBeenCalledWith(
         'https://discord.com/oauth2/authorize?...',
       );
@@ -338,7 +413,9 @@ describe('AuthController', () => {
       expect(res.redirect).toHaveBeenCalledWith(
         expect.stringContaining('state=csrf-abc'),
       );
-      expect(res.clearCookie).toHaveBeenCalledWith('mcid_auth_req');
+      expect(res.clearCookie).toHaveBeenCalledWith('mcid_auth_req', {
+        path: '/',
+      });
     });
 
     it('returns HTML error page when auth request is not found at all', async () => {
@@ -436,6 +513,254 @@ describe('AuthController', () => {
       expect.objectContaining({ httpOnly: true, sameSite: 'lax' }),
     );
     expect(res.redirect).toHaveBeenCalledWith('development');
+  });
+
+  it('sets admin_session host-only with Path=/ and Secure in production', async () => {
+    nodeEnv = 'production';
+    mockAdminAuthService.hasValidAdminState.mockResolvedValue(true);
+    mockAdminAuthService.handleAdminDiscordCallback.mockResolvedValue({
+      token: 'admin-token',
+    });
+    const res = mockRes();
+
+    await controller.discordCallback(
+      'code123',
+      'admin-state',
+      { headers: {}, cookies: {} } as any,
+      res as any,
+    );
+
+    const [, , options] = res.cookie.mock.calls[0];
+    expect(options).toMatchObject({
+      secure: true,
+      path: '/',
+      httpOnly: true,
+      sameSite: 'lax',
+    });
+    expect(options).not.toHaveProperty('domain');
+  });
+
+  describe('legacy SSO cookie cleanup', () => {
+    const reqWithLegacyCookie = (present = true) => ({
+      headers: {},
+      cookies: present ? { mcid_sso: 'old-token' } : {},
+    });
+
+    it('clears both legacy cookie variants in production and treats the old cookie as signed out', async () => {
+      nodeEnv = 'production';
+      legacySsoCookieDomain = '.microclub.dz';
+      mockSsoService.resolveSession.mockResolvedValue(null);
+      const res = mockRes();
+
+      const result = await controller.ssoSession(
+        reqWithLegacyCookie() as any,
+        res as any,
+      );
+
+      expect(mockSsoService.resolveSession).toHaveBeenCalledWith(undefined);
+      expect(result).toEqual({ authenticated: false });
+      expect(res.clearCookie).toHaveBeenNthCalledWith(
+        1,
+        'mcid_sso',
+        expect.objectContaining({ secure: true, path: '/' }),
+      );
+      expect(res.clearCookie.mock.calls[0][1]).not.toHaveProperty('domain');
+      expect(res.clearCookie).toHaveBeenNthCalledWith(
+        2,
+        'mcid_sso',
+        expect.objectContaining({
+          domain: '.microclub.dz',
+          secure: true,
+          path: '/',
+        }),
+      );
+    });
+
+    it('uses the production cookie when both new and legacy cookies are present', async () => {
+      nodeEnv = 'production';
+      legacySsoCookieDomain = '.microclub.dz';
+      mockSsoService.resolveSession.mockResolvedValue({
+        member: {
+          id: 'member-1',
+          username: 'member',
+          avatar: null,
+        },
+        ssoSession: { expiresAt: new Date('2030-01-01T00:00:00.000Z') },
+      });
+      const res = mockRes();
+      const req = {
+        headers: {},
+        cookies: {
+          mcid_sso: 'legacy-token',
+          '__Host-mcid_sso': 'new-token',
+        },
+      };
+
+      const result = await controller.ssoSession(req as any, res as any);
+
+      expect(mockSsoService.resolveSession).toHaveBeenCalledWith('new-token');
+      expect(result).toMatchObject({ authenticated: true });
+      expect(res.clearCookie).toHaveBeenCalledWith(
+        'mcid_sso',
+        expect.objectContaining({ domain: '.microclub.dz' }),
+      );
+      expect(res.clearCookie.mock.calls.map(([name]) => name)).not.toContain(
+        '__Host-mcid_sso',
+      );
+    });
+
+    it('clears only the host-only legacy cookie when no legacy domain is configured', async () => {
+      nodeEnv = 'production';
+      mockSsoService.resolveSession.mockResolvedValue(null);
+      const res = mockRes();
+
+      await controller.ssoSession(reqWithLegacyCookie() as any, res as any);
+
+      expect(res.clearCookie).toHaveBeenCalledTimes(1);
+      expect(res.clearCookie).toHaveBeenCalledWith(
+        'mcid_sso',
+        expect.objectContaining({ secure: true, path: '/' }),
+      );
+      expect(res.clearCookie.mock.calls[0][1]).not.toHaveProperty('domain');
+    });
+
+    it('clears legacy cookie variants when the cookie value is empty', async () => {
+      nodeEnv = 'production';
+      legacySsoCookieDomain = '.example.com';
+      mockSsoService.resolveSession.mockResolvedValue(null);
+      const res = mockRes();
+
+      const result = await controller.ssoSession(
+        { headers: {}, cookies: { mcid_sso: '' } } as any,
+        res as any,
+      );
+
+      expect(mockSsoService.resolveSession).toHaveBeenCalledWith(undefined);
+      expect(result).toEqual({ authenticated: false });
+      expect(res.clearCookie).toHaveBeenNthCalledWith(
+        1,
+        'mcid_sso',
+        expect.objectContaining({ secure: true, path: '/' }),
+      );
+      expect(res.clearCookie.mock.calls[0][1]).not.toHaveProperty('domain');
+      expect(res.clearCookie).toHaveBeenNthCalledWith(
+        2,
+        'mcid_sso',
+        expect.objectContaining({
+          domain: '.example.com',
+          secure: true,
+          path: '/',
+        }),
+      );
+    });
+
+    it('runs the legacy sweep in ssoAuthorize in production', async () => {
+      nodeEnv = 'production';
+      legacySsoCookieDomain = '.microclub.dz';
+      mockSsoService.resolveSession.mockResolvedValue(null);
+      mockAuthService.authorize.mockResolvedValue({
+        ok: true,
+        requestId: 'request-1',
+      });
+      const res = mockRes();
+
+      await controller.ssoAuthorize(
+        {
+          client_id: 'project-uuid',
+          redirect_uri: 'http://localhost/callback',
+          server_id: '123456789',
+          state: 'csrf-token',
+        },
+        reqWithLegacyCookie() as any,
+        res as any,
+      );
+
+      expect(res.clearCookie).toHaveBeenCalledTimes(2);
+      expect(res.clearCookie.mock.calls.map((call) => call[1])).toEqual([
+        expect.objectContaining({ secure: true, path: '/' }),
+        expect.objectContaining({
+          domain: '.microclub.dz',
+          secure: true,
+          path: '/',
+        }),
+      ]);
+    });
+
+    it('runs the legacy sweep in ssoLogout in production', async () => {
+      nodeEnv = 'production';
+      legacySsoCookieDomain = '.microclub.dz';
+      const res = mockRes();
+
+      await controller.ssoLogout(reqWithLegacyCookie() as any, res as any);
+
+      expect(res.clearCookie).toHaveBeenNthCalledWith(
+        1,
+        'mcid_sso',
+        expect.objectContaining({ secure: true, path: '/' }),
+      );
+      expect(res.clearCookie).toHaveBeenNthCalledWith(
+        2,
+        'mcid_sso',
+        expect.objectContaining({
+          domain: '.microclub.dz',
+          secure: true,
+          path: '/',
+        }),
+      );
+      expect(res.clearCookie).toHaveBeenNthCalledWith(3, '__Host-mcid_sso', {
+        secure: true,
+        path: '/',
+      });
+    });
+
+    it('does not clear legacy cookies when the request has no legacy cookie', async () => {
+      nodeEnv = 'production';
+      legacySsoCookieDomain = '.microclub.dz';
+      mockSsoService.resolveSession.mockResolvedValue(null);
+      const res = mockRes();
+
+      await controller.ssoSession(
+        reqWithLegacyCookie(false) as any,
+        res as any,
+      );
+
+      expect(res.clearCookie).not.toHaveBeenCalled();
+    });
+
+    it('never runs the legacy sweep in development', async () => {
+      mockSsoService.resolveSession.mockResolvedValue(null);
+      const res = mockRes();
+
+      await controller.ssoSession(reqWithLegacyCookie() as any, res as any);
+
+      expect(res.clearCookie).toHaveBeenCalledTimes(1);
+      expect(res.clearCookie).toHaveBeenCalledWith('mcid_sso', {
+        secure: false,
+        path: '/',
+      });
+    });
+
+    it('runs the production legacy sweep in the Discord callback', async () => {
+      nodeEnv = 'production';
+      legacySsoCookieDomain = '.microclub.dz';
+      mockAuthService.handleDiscordCallback.mockResolvedValue({
+        url: 'http://localhost/callback?code=abc&state=state',
+      });
+      const res = mockRes();
+
+      await controller.discordCallback(
+        'code',
+        'state',
+        reqWithLegacyCookie() as any,
+        res as any,
+      );
+
+      expect(res.clearCookie).toHaveBeenCalledTimes(2);
+      expect(res.clearCookie.mock.calls.map((call) => call[0])).toEqual([
+        'mcid_sso',
+        'mcid_sso',
+      ]);
+    });
   });
 
   // ── admin CLI login (mcid-cli) ──────────────────────────────────────
@@ -682,5 +1007,25 @@ describe('AuthController', () => {
       );
       expect(res.json).toHaveBeenCalledWith({ success: true });
     });
+  });
+
+  it('clears admin_session with host-only production attributes', async () => {
+    nodeEnv = 'production';
+    mockAuthService.adminLogout.mockResolvedValue({ success: true });
+    const req = { headers: { authorization: 'Bearer admin-tok' } };
+    const res = mockRes();
+
+    await controller.adminLogout(req as any, res as any);
+
+    expect(res.clearCookie).toHaveBeenCalledWith(
+      'admin_session',
+      expect.objectContaining({
+        secure: true,
+        path: '/',
+        httpOnly: true,
+        sameSite: 'lax',
+      }),
+    );
+    expect(res.clearCookie.mock.calls[0][1]).not.toHaveProperty('domain');
   });
 });
