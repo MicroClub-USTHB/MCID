@@ -22,9 +22,9 @@ mcid-cli project key rotate Portal    # shown once, like create
 
 Notes:
 
-- `project create --json` requires `--reveal`: the API key is shown once and
-  cannot be retrieved again, and the command fails before creating anything if
-  `--reveal` is omitted.
+- `project create --json` requires `--reveal` because the API key is shown once and
+  cannot be retrieved again; without `--reveal`, the command exits before creating the
+  project. Other secret-like fields in the payload stay masked.
 - `project access grant` re-sends the full grant. With `--operation` omitted it keeps
   the server's existing operations; with `--operation` it replaces them with exactly
   the operations you list (unlisted operations are turned off, including `READ`).
