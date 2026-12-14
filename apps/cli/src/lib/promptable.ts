@@ -91,9 +91,13 @@ async function choicesFor(kind: Kind, command: Command): Promise<SelectChoice[]>
     return rawRoles
       .map((role) => {
         const r = role as { roleId?: string; roleName?: string; id?: string; name?: string };
+        const name = String(r.roleName ?? r.name ?? '');
+        const id = String(r.roleId ?? r.id ?? '');
         return {
-          name: String(r.roleName ?? r.name ?? ''),
-          value: String(r.roleId ?? r.id ?? ''),
+          // Role names are not unique in Discord, so show the ID in the picker
+          // label to make each choice distinguishable before selection.
+          name: `${name} (${id})`,
+          value: id,
         };
       })
       .filter((choice) => choice.name.length > 0 && choice.value.length > 0);

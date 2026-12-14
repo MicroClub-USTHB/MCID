@@ -84,7 +84,7 @@ describe('promptable required arguments on a TTY', () => {
     expect(result.exitCode).toBe(0);
   });
 
-  it('normalizes wrapped role stats into {name, value} picker choices', async () => {
+  it('shows role IDs in picker labels so duplicate role names are distinguishable', async () => {
     setTty(true);
     let choices: SelectChoice[] | undefined;
     vi.mocked(promptIfMissing).mockImplementationOnce(async (options) => {
@@ -98,13 +98,21 @@ describe('promptable required arguments on a TTY', () => {
       routes: {
         'GET /servers': () => json([{ id: 's1', name: 'Main', isMain: true }]),
         'GET /admin/stats/roles': () =>
-          json({ roles: [{ roleId: '123', roleName: 'Lead', memberCount: 4 }] }),
+          json({
+            roles: [
+              { roleId: '123', roleName: 'Lead', memberCount: 4 },
+              { roleId: '456', roleName: 'Lead', memberCount: 2 },
+            ],
+          }),
         'GET /permissions/admin/servers/s1/roles/123/permissions': () => json({ permissions: [] }),
       },
     });
 
     expect(promptIfMissing).toHaveBeenCalledWith(expect.objectContaining({ flag: '<role>' }));
-    expect(choices).toEqual([{ name: 'Lead', value: '123' }]);
+    expect(choices).toEqual([
+      { name: 'Lead (123)', value: '123' },
+      { name: 'Lead (456)', value: '456' },
+    ]);
     expect(result.exitCode).toBe(0);
   });
 
