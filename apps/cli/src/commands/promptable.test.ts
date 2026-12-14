@@ -102,6 +102,7 @@ describe('promptable required arguments on a TTY', () => {
             roles: [
               { roleId: '123', roleName: 'Lead', memberCount: 4 },
               { roleId: '456', roleName: 'Lead', memberCount: 2 },
+              { roleId: '789', roleName: '', memberCount: 0 },
             ],
           }),
         'GET /permissions/admin/servers/s1/roles/123/permissions': () => json({ permissions: [] }),
