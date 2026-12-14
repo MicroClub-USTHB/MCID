@@ -35,8 +35,11 @@ const SEAL_CIPHER = 'aes-256-gcm';
 const IV_BYTES = 12;
 /** The full GCM tag. A shorter one would make a forged seal easier to find. */
 const TAG_BYTES = 16;
-/** `openssl rand -base64 32` prints 44 characters ending in one `=`. */
-const MASTER_KEY_PATTERN = /^[A-Za-z0-9+/]{43}=$/;
+/**
+ * SIGNING_MASTER_KEY as `openssl rand -base64 32` prints it: 44 characters
+ * ending in one `=`. The boot-time config check uses it too.
+ */
+export const MASTER_KEY_PATTERN = /^[A-Za-z0-9+/]{43}=$/;
 
 /** Decodes SIGNING_MASTER_KEY, which must be 32 random bytes in base64. */
 export function parseMasterKey(value: string): Buffer {

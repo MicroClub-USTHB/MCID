@@ -1,4 +1,5 @@
 import Joi from 'joi';
+import { MASTER_KEY_PATTERN } from '../modules/keys/key-material';
 
 const ssoCookieDomainSchema = Joi.when('NODE_ENV', {
   is: 'production',
@@ -123,17 +124,14 @@ export const configValidationSchema = Joi.object({
   // keys module stays off, which only development and tests allow.
   SIGNING_MASTER_KEY: Joi.when('NODE_ENV', {
     is: 'production',
-    then: Joi.string()
-      .pattern(/^[A-Za-z0-9+/]{43}=$/)
-      .required()
-      .messages({
-        'any.required':
-          'SIGNING_MASTER_KEY is required in production. Generate with openssl rand -base64 32',
-        'string.pattern.base':
-          'SIGNING_MASTER_KEY must be 32 random bytes in base64 (openssl rand -base64 32)',
-      }),
+    then: Joi.string().pattern(MASTER_KEY_PATTERN).required().messages({
+      'any.required':
+        'SIGNING_MASTER_KEY is required in production. Generate with openssl rand -base64 32',
+      'string.pattern.base':
+        'SIGNING_MASTER_KEY must be 32 random bytes in base64 (openssl rand -base64 32)',
+    }),
     otherwise: Joi.string()
-      .pattern(/^[A-Za-z0-9+/]{43}=$/)
+      .pattern(MASTER_KEY_PATTERN)
       .allow('')
       .default('')
       .messages({
