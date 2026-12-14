@@ -5,7 +5,7 @@ const { howItWorks } = LANDING;
 
 const SNIPPETS = [
   'GET /auth/sso/authorize?client_id=…&state=…',
-  'mcid_sso cookie set · next login skips Discord',
+  'SSO cookie set · next login skips Discord',
   'POST /auth/token → { token, member, roles }',
 ] as const;
 

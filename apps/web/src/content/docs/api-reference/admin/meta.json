@@ -5,6 +5,7 @@
     "overview",
     "admin-access",
     "admin-settings",
+    "admin-signing-keys",
     "audit",
     "authentication",
     "channels",

@@ -9,7 +9,7 @@ These endpoints are for the backends and browsers of Micro Club projects. A back
 
 The endpoints the admin dashboard uses are in the [Admin API](/docs/api-reference/admin/overview).
 
-50 endpoints in 11 groups.
+52 endpoints in 12 groups.
 
 ## Authentication
 
@@ -104,6 +104,13 @@ The endpoints the admin dashboard uses are in the [Admin API](/docs/api-referenc
 | `POST` | `/api/servers/{serverId}/scheduled-events` | [Create a Discord scheduled event](/docs/api-reference/project/scheduled-events#create-a-discord-scheduled-event) |
 | `PATCH` | `/api/servers/{serverId}/scheduled-events/{eventId}` | [Update a Discord scheduled event](/docs/api-reference/project/scheduled-events#update-a-discord-scheduled-event) |
 | `DELETE` | `/api/servers/{serverId}/scheduled-events/{eventId}` | [Delete a Discord scheduled event](/docs/api-reference/project/scheduled-events#delete-a-discord-scheduled-event) |
+
+## Signing Keys
+
+| Method | Path | Summary |
+| --- | --- | --- |
+| `GET` | `/api/.well-known/openid-configuration` | [Get the discovery document](/docs/api-reference/project/signing-keys#get-the-discovery-document) |
+| `GET` | `/api/oauth/jwks` | [Get the public keys MCID signs tokens with](/docs/api-reference/project/signing-keys#get-the-public-keys-mcid-signs-tokens-with) |
 
 ## Webhooks
 
