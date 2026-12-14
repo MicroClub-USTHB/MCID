@@ -198,8 +198,10 @@ jobs:
       - name: Check the API docs are up to date
         # `pnpm docs:api` re-exports apps/api/openapi.json and regenerates the reference pages.
         # `git status` (not `git diff`) so a page for a brand-new group counts as a change too.
+        # The build step above already produced dist/, so skip the nested rebuild.
         run: |
-          pnpm docs:api
+          pnpm --filter @mcid/api run openapi:export:built
+          pnpm --filter @mcid/web run docs:api
           changes=$(git status --porcelain -- apps/api/openapi.json apps/web/src/content/docs/api-reference)
           if [ -n "$changes" ]; then
             echo "$changes"
