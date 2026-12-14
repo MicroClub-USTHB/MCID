@@ -178,24 +178,19 @@ function extractIp(req: Request): string {
   return ip.length > 45 ? 'unknown' : ip;
 }
 
-// ApiKeyGuard also accepts the key as a Bearer token. A dotted bearer value is
-// an API key, since session tokens are hex and never carry a dot.
+// ApiKeyGuard reads X-API-Key only; Bearer tokens are session tokens.
 function extractPresentedApiKey(req: Request): string | null {
   const header = req.headers['x-api-key'];
-  if (typeof header === 'string' && header) return header;
-  const query = req.query.apiKey;
-  if (typeof query === 'string' && query) return query;
-  const bearer = extractBearerToken(req);
-  return bearer?.includes('.') ? bearer : null;
+  return typeof header === 'string' && header ? header : null;
 }
 
 function extractPresentedSessionToken(req: Request): string | null {
-  const bearer = extractBearerToken(req);
-  if (bearer && !bearer.includes('.')) return bearer;
   return (
+    extractBearerToken(req) ??
     (req.cookies as Record<string, string> | undefined)?.[
       ADMIN_SESSION_COOKIE
-    ] ?? null
+    ] ??
+    null
   );
 }
 
