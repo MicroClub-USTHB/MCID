@@ -7,6 +7,7 @@ import {
   normalizeRoleStats,
   normalizeServerStats,
   normalizeUsage,
+  unwrapArray,
 } from '../lib/api-normalize.js';
 import { ApiClient, getClient } from '../lib/client.js';
 import { confirmAction, confirmDestructive } from '../lib/confirm.js';
@@ -297,22 +298,22 @@ export function registerOpsCommand(program: Command): void {
           };
 
           const fetchRaw = async () => client.get(`/admin/audit/logs?${buildParams().toString()}`);
-          const fetchLogs = async () => {
-            const rows = normalizeAuditLogs(await fetchRaw());
-            return options.resource
-              ? rows.filter(
-                  (row) => row.entityType.toLowerCase() === options.resource!.toLowerCase(),
-                )
-              : rows;
-          };
+          const matchesResource = (entityType: unknown) =>
+            !options.resource ||
+            String(entityType ?? '').toLowerCase() === options.resource.toLowerCase();
+          const filterRaw = (raw: unknown) =>
+            unwrapArray<Record<string, unknown>>(raw, ['logs']).filter((row) =>
+              matchesResource(row['entityType']),
+            );
+          const fetchLogs = async () => normalizeAuditLogs(filterRaw(await fetchRaw()));
 
-          const allLogs = await fetchLogs();
-          const logs = pageRows(allLogs, options);
+          const rawLogs = filterRaw(await fetchRaw());
 
           if (format === 'json' && !options.follow) {
-            printJson(await fetchRaw());
+            printJson(pageRows(rawLogs, options));
             return;
           }
+          const logs = pageRows(normalizeAuditLogs(rawLogs), options);
           if (format === 'quiet' && !options.follow) {
             printQuiet(logs.map((row) => String(row.id)));
             return;
