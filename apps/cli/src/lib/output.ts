@@ -245,19 +245,21 @@ function maskSecrets(obj: unknown, keep: ReadonlySet<string> = new Set()): void 
   const rec = obj as Record<string, unknown>;
   for (const [k, v] of Object.entries(rec)) {
     if (keep.has(k.toLowerCase())) continue;
-    if (
-      k.toLowerCase().includes('secret') ||
-      k.toLowerCase().includes('token') ||
-      k.toLowerCase() === 'key' ||
-      k.toLowerCase() === 'apikey' ||
-      k.toLowerCase() === 'api_key'
-    ) {
-      if (typeof v === 'string' && v.length > 8) {
-        rec[k] = `${v.slice(0, 4)}...[REDACTED]`;
-      }
-    } else if (typeof v === 'object' && v !== null) {
+    // Only credential-shaped names are secret. A bare `key` is a public
+    // identifier in the access catalog and permission DTOs, so it stays.
+    const name = k.toLowerCase().replace(/[_-]/g, '');
+    if (typeof v === 'object' && v !== null) {
       // The keep-list only applies to top-level fields; nested credentials stay masked.
       maskSecrets(v);
+    } else if (
+      (name === 'apikey' ||
+        name === 'password' ||
+        name.endsWith('secret') ||
+        name.endsWith('token')) &&
+      v !== null &&
+      v !== undefined
+    ) {
+      rec[k] = '[REDACTED]';
     }
   }
 }

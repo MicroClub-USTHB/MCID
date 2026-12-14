@@ -35,7 +35,7 @@ describe('the environment variables on the local setup page', () => {
   const documented = (name: string) => page.includes(`\`${name}\``);
 
   const fromConfigModule = [
-    ...read('apps/api/src/config/config.module.ts').matchAll(/^\s{8}([A-Z][A-Z0-9_]+):\s*Joi/gm),
+    ...read('apps/api/src/config/config.validation.ts').matchAll(/^ {2}([A-Z][A-Z0-9_]+):\s*Joi/gm),
   ].map((m) => m[1]!);
   const fromConfigFiles = [
     ...new Set(
@@ -66,7 +66,7 @@ describe('the environment variables on the local setup page', () => {
   });
 
   it.each([
-    ['config.module.ts', fromConfigModule],
+    ['config.validation.ts', fromConfigModule],
     ['the config files', fromConfigFiles],
     ['.env.example', fromEnvExample],
     ['the web env schema', fromWeb],

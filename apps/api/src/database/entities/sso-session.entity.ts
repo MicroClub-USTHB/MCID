@@ -4,7 +4,8 @@ import { members } from './member.entity';
 /**
  * Global, browser-scoped SSO session shared across projects.
  *
- * The `mcid_sso` httpOnly cookie carries the plaintext token; only the
+ * The SSO httpOnly cookie (`mcid_sso` in development, `__Host-mcid_sso` in
+ * production) carries the plaintext token; only the
  * SHA-256 hash is stored. Every project session created via SSO carries
  * the same `member_id`, which is how `/auth/sso/sessions` enumerates
  * "all project sessions under this SSO session".

@@ -329,6 +329,7 @@ describe('project create', () => {
     const target = join(tmp, '.env');
     const other = join(tmp, 'other');
     await writeFile(target, 'OTHER=value\n', { mode: 0o600 });
+
     const result = await runCli(
       ['project', 'create', '--name', 'Portal', '--json', '--reveal', '--env-out', target],
       {

@@ -13,6 +13,7 @@
     "permissions",
     "roles",
     "scheduled-events",
+    "signing-keys",
     "webhooks"
   ]
 }
