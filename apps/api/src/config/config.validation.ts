@@ -20,6 +20,37 @@ const legacySsoCookieDomainSchema = Joi.string()
       'LEGACY_SSO_COOKIE_DOMAIN must be a hostname with an optional leading dot',
   });
 
+/**
+ * BASE_URL is the token issuer: MCID appends `/api` to it as text, and the
+ * discovery document that shows it is public. A query or a fragment would
+ * swallow `/api`, and a user or password would be published. The raw text is
+ * checked too, because a bare `?`, `#` or `@` leaves the parsed URL's fields
+ * empty. A path prefix stays allowed. No message repeats the value.
+ */
+const baseUrlSchema = Joi.string()
+  .uri({ scheme: ['http', 'https'] })
+  .custom((value: string, helpers) => {
+    if (value.includes('?') || value.includes('#')) {
+      return helpers.error('baseUrl.queryOrFragment');
+    }
+    const authority = value.split('://')[1]?.split('/')[0] ?? '';
+    const url = new URL(value);
+    if (authority.includes('@') || url.username || url.password) {
+      return helpers.error('baseUrl.credentials');
+    }
+    return value;
+  })
+  .messages({
+    'any.required':
+      'BASE_URL is required in production. Set the public address of the API, for example https://mcid.microclub.dz',
+    'string.uri': 'BASE_URL must be an http or https URL',
+    'string.uriCustomScheme': 'BASE_URL must be an http or https URL',
+    'baseUrl.queryOrFragment':
+      'BASE_URL must have no query or fragment: MCID adds /api to it to name the token issuer',
+    'baseUrl.credentials':
+      'BASE_URL must have no user or password: the discovery document that shows it is public',
+  });
+
 export const configValidationSchema = Joi.object({
   NODE_ENV: Joi.string()
     .valid('development', 'production', 'test')
@@ -29,23 +60,8 @@ export const configValidationSchema = Joi.object({
   // Without it production would publish http://localhost:3000 as the issuer.
   BASE_URL: Joi.when('NODE_ENV', {
     is: 'production',
-    then: Joi.string()
-      .uri({ scheme: ['http', 'https'] })
-      .required()
-      .messages({
-        'any.required':
-          'BASE_URL is required in production. Set the public address of the API, for example https://mcid.microclub.dz',
-        'string.uri': 'BASE_URL must be an http or https URL',
-        'string.uriCustomScheme': 'BASE_URL must be an http or https URL',
-      }),
-    otherwise: Joi.string()
-      .uri({ scheme: ['http', 'https'] })
-      .allow('')
-      .optional()
-      .messages({
-        'string.uri': 'BASE_URL must be an http or https URL',
-        'string.uriCustomScheme': 'BASE_URL must be an http or https URL',
-      }),
+    then: baseUrlSchema.required(),
+    otherwise: baseUrlSchema.allow('').optional(),
   }),
   DATABASE_URL: Joi.string().required().messages({
     'any.required':

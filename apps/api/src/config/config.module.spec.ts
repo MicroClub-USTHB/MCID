@@ -118,6 +118,59 @@ describe('configuration validation', () => {
     expect(error).toBeUndefined();
   });
 
+  // The discovery document appends `/api` to BASE_URL: after a query or a
+  // fragment it would land outside the path, and credentials in it would be
+  // published to everyone.
+  const QUERY_OR_FRAGMENT =
+    'BASE_URL must have no query or fragment: MCID adds /api to it to name the token issuer';
+  const CREDENTIALS =
+    'BASE_URL must have no user or password: the discovery document that shows it is public';
+
+  it.each([
+    ['a query string', 'https://mcid.microclub.dz?x=1', QUERY_OR_FRAGMENT],
+    ['an empty query', 'https://mcid.microclub.dz?', QUERY_OR_FRAGMENT],
+    ['a fragment', 'https://mcid.microclub.dz#top', QUERY_OR_FRAGMENT],
+    ['an empty fragment', 'https://mcid.microclub.dz#', QUERY_OR_FRAGMENT],
+    ['a user and password', 'https://u:s3cr3t@mcid.microclub.dz', CREDENTIALS],
+    ['a user', 'https://u@mcid.microclub.dz', CREDENTIALS],
+    ['an empty user', 'https://@mcid.microclub.dz', CREDENTIALS],
+  ])('rejects a BASE_URL with %s', (_, baseUrl, message) => {
+    const { error } = configValidationSchema.validate({
+      ...requiredConfig,
+      NODE_ENV: 'production',
+      BASE_URL: baseUrl,
+    });
+
+    expect(error?.message).toBe(message);
+    expect(error?.message).not.toContain('s3cr3t');
+  });
+
+  it.each([
+    'https://mcid.microclub.dz/',
+    'https://microclub.dz/mcid',
+    'https://microclub.dz/mcid/',
+    'https://microclub.dz/team@club',
+    'http://localhost:3000',
+  ])('accepts the BASE_URL %s', (baseUrl) => {
+    const { error } = configValidationSchema.validate({
+      ...requiredConfig,
+      NODE_ENV: 'production',
+      BASE_URL: baseUrl,
+    });
+
+    expect(error).toBeUndefined();
+  });
+
+  it('rejects a BASE_URL with a query outside production too', () => {
+    const { error } = configValidationSchema.validate({
+      ...requiredConfig,
+      NODE_ENV: 'development',
+      BASE_URL: 'http://localhost:3000?x=1',
+    });
+
+    expect(error?.message).toBe(QUERY_OR_FRAGMENT);
+  });
+
   it.each(['development', 'test'])('%s does not need BASE_URL', (env) => {
     const { error } = configValidationSchema.validate({
       ...requiredConfig,
