@@ -6,10 +6,12 @@
 #   chmod +x scripts/fuzz.sh && ./scripts/fuzz.sh
 #
 # Manual steps:
-#   docker compose -f docker-compose.fuzz.yml up -d database api
+#   docker compose -f docker-compose.fuzz.yml up -d database
+#   docker compose -f docker-compose.fuzz.yml --profile fuzz run --rm migrate
+#   docker compose -f docker-compose.fuzz.yml up -d api
 #   # wait until api is healthy, then:
 #   docker compose -f docker-compose.fuzz.yml --profile fuzz run --rm fuzzer \
-#     st run http://api:3000/api/docs-json --base-url http://api:3000/api
+#     run http://api:3000/api/docs-json --url=http://api:3000
 
 services:
 
@@ -65,9 +67,10 @@ services:
       NODE_ENV: production
       PORT: 3000
       DATABASE_URL: postgresql://myuser:mypassword@database:5432/mcid
-      # BASE_URL tells Swagger which server to advertise in the spec —
-      # must be reachable by the restler container on the fuzznet network.
-      BASE_URL: http://api:3000
+      # BASE_URL is the token issuer and the server the spec advertises.
+      # Production requires an https, non-loopback value, so this is a
+      # placeholder: fuzz.sh sends requests to http://api:3000 itself (--url).
+      BASE_URL: https://mcid-fuzz.example
       # Discord login will fail gracefully (warning logged); OAuth flow
       # and all other endpoints remain fully available.
       DISCORD_TOKEN: placeholder
@@ -80,6 +83,7 @@ services:
       MC_EXECUTIVE_ROLE_ID: '222222222222222222'
       WEBHOOK_ENCRYPTION_KEY: '0000000000000000000000000000000000000000000000000000000000000000'
       INBOUND_WEBHOOK_ENCRYPTION_KEY: '1111111111111111111111111111111111111111111111111111111111111111'
+      SIGNING_MASTER_KEY: 'MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM='
     ports:
       - "3000:3000"
     depends_on:
