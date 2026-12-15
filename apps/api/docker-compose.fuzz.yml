@@ -6,10 +6,12 @@
 #   chmod +x scripts/fuzz.sh && ./scripts/fuzz.sh
 #
 # Manual steps:
-#   docker compose -f docker-compose.fuzz.yml up -d database api
+#   docker compose -f docker-compose.fuzz.yml up -d database
+#   docker compose -f docker-compose.fuzz.yml --profile fuzz run --rm migrate
+#   docker compose -f docker-compose.fuzz.yml up -d api
 #   # wait until api is healthy, then:
 #   docker compose -f docker-compose.fuzz.yml --profile fuzz run --rm fuzzer \
-#     st run http://api:3000/api/docs-json --base-url http://api:3000/api
+#     run http://api:3000/api/docs-json --url=http://api:3000
 
 services:
 
