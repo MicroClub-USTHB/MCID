@@ -51,6 +51,37 @@ const baseUrlSchema = Joi.string()
       'BASE_URL must have no user or password: the discovery document that shows it is public',
   });
 
+/**
+ * Production adds two rules: OpenID Connect requires an https issuer, and a
+ * project cannot reach an issuer on a loopback address. The parsed hostname
+ * is checked, so other spellings of 127.0.0.1 (such as 2130706433) are
+ * caught too. Development and tests keep http and localhost.
+ */
+const productionBaseUrlSchema = baseUrlSchema
+  .custom((value: string, helpers) => {
+    const url = new URL(value);
+    if (url.protocol !== 'https:') {
+      return helpers.error('baseUrl.httpsOnly');
+    }
+    const host = url.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host === '0.0.0.0' ||
+      host === '[::1]' ||
+      /^127\.\d+\.\d+\.\d+$/.test(host)
+    ) {
+      return helpers.error('baseUrl.loopback');
+    }
+    return value;
+  })
+  .messages({
+    'baseUrl.httpsOnly':
+      'BASE_URL must use https in production: it is the token issuer, and OpenID Connect requires an https issuer',
+    'baseUrl.loopback':
+      'BASE_URL must not be localhost or a loopback address in production: projects could not reach the token issuer',
+  });
+
 export const configValidationSchema = Joi.object({
   NODE_ENV: Joi.string()
     .valid('development', 'production', 'test')
@@ -60,7 +91,7 @@ export const configValidationSchema = Joi.object({
   // Without it production would publish http://localhost:3000 as the issuer.
   BASE_URL: Joi.when('NODE_ENV', {
     is: 'production',
-    then: baseUrlSchema.required(),
+    then: productionBaseUrlSchema.required(),
     otherwise: baseUrlSchema.allow('').optional(),
   }),
   DATABASE_URL: Joi.string().required().messages({

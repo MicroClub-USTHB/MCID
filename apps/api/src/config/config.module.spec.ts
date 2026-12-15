@@ -150,11 +150,51 @@ describe('configuration validation', () => {
     'https://microclub.dz/mcid',
     'https://microclub.dz/mcid/',
     'https://microclub.dz/team@club',
-    'http://localhost:3000',
   ])('accepts the BASE_URL %s', (baseUrl) => {
     const { error } = configValidationSchema.validate({
       ...requiredConfig,
       NODE_ENV: 'production',
+      BASE_URL: baseUrl,
+    });
+
+    expect(error).toBeUndefined();
+  });
+
+  // OpenID Connect requires an https issuer, and a project cannot reach an
+  // issuer on the API's own loopback address.
+  const HTTPS_ONLY =
+    'BASE_URL must use https in production: it is the token issuer, and OpenID Connect requires an https issuer';
+  const NOT_LOOPBACK =
+    'BASE_URL must not be localhost or a loopback address in production: projects could not reach the token issuer';
+
+  it.each([
+    ['plain http', 'http://mcid.example', HTTPS_ONLY],
+    ['http on localhost', 'http://localhost:3000', HTTPS_ONLY],
+    ['https on localhost', 'https://localhost:3000', NOT_LOOPBACK],
+    ['a .localhost name', 'https://mcid.localhost', NOT_LOOPBACK],
+    ['127.0.0.1', 'https://127.0.0.1', NOT_LOOPBACK],
+    ['another 127 address', 'https://127.1.2.3:8443', NOT_LOOPBACK],
+    ['the IPv6 loopback', 'https://[::1]:3000', NOT_LOOPBACK],
+    ['0.0.0.0', 'https://0.0.0.0', NOT_LOOPBACK],
+  ])('rejects %s as BASE_URL in production', (_, baseUrl, message) => {
+    const { error } = configValidationSchema.validate({
+      ...requiredConfig,
+      NODE_ENV: 'production',
+      BASE_URL: baseUrl,
+    });
+
+    expect(error?.message).toBe(message);
+  });
+
+  it.each([
+    ['development', 'http://localhost:3000'],
+    ['test', 'http://localhost:3000'],
+    ['development', 'http://127.0.0.1:3000'],
+    ['development', 'http://mcid.example'],
+  ])('%s accepts the BASE_URL %s', (env, baseUrl) => {
+    const { error } = configValidationSchema.validate({
+      ...requiredConfig,
+      NODE_ENV: env,
       BASE_URL: baseUrl,
     });
 
