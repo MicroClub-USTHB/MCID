@@ -199,7 +199,7 @@ The API reads `apps/api/.env`. Four of the values below (`PERMISSION_CACHE_TTL_M
 | `PORT` | no | `3000` | The HTTP port. |
 | `APP_PORT` | no | `3000` | Used when `PORT` is not set. |
 | `API_PREFIX` | no | `api` | The prefix of every route. |
-| `BASE_URL` | production | `http://localhost:<port>` | The public address of the API, for example `https://mcid.microclub.dz`. It is the token issuer (`<BASE_URL>/api` in the discovery document), and it appears in the Swagger server list and in the addresses shown for inbound webhooks. Production refuses to start without it, and every environment refuses a value that is not an http or https URL. |
+| `BASE_URL` | production | `http://localhost:<port>` | The public address of the API, for example `https://mcid.microclub.dz`. It is the token issuer (`<BASE_URL>/api` in the discovery document), and it appears in the Swagger server list and in the addresses shown for inbound webhooks. Production refuses to start without it, and every environment refuses a value that is not an http or https URL, or that has a query, a fragment, a user or a password. A path prefix such as `https://microclub.dz/mcid` is allowed. |
 | `CORS_ORIGINS` | no | none | Comma-separated browser origins allowed outside development. `localhost` on any port is always allowed. |
 
 ### Database and Redis

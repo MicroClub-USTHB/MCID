@@ -61,7 +61,8 @@ to resolve the image host:
    - `BASE_URL` (the API's public address, for example
      `https://mcid.microclub.dz`). It is the token issuer, so the discovery
      document names `<BASE_URL>/api`; the API refuses to boot in production
-     without it.
+     without it, and refuses a value with a query, a fragment, a user or a
+     password. A path prefix such as `https://microclub.dz/mcid` is fine.
    - `CORS_ORIGINS`, `ADMIN_FRONTEND_URL`.
    - `THROTTLER_TTL_MS`, `THROTTLER_LIMIT` (optional).
    - `IMAGE_TAG` (optional, defaults to `latest`) — see "Pinning and rolling back" below.
