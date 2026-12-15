@@ -1,12 +1,51 @@
 # MCID
 
-Micro Club Identity — the NestJS API that centralises Discord identity and access, and the Next.js admin panel that manages it. One pnpm + [Turborepo](https://turborepo.dev) monorepo.
+Micro Club Identity is the central service that connects Micro Club applications to Discord. It gives every club project one way to sign members in, one place to ask who a member is and what they may do, and one admin panel to run all of it. This repository is a [Turborepo](https://turborepo.dev) monorepo (pnpm) with the NestJS API, the Next.js admin panel and the command-line client.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="apps/web/public/landing/admin-panel-dark.webp">
+  <img alt="The MCID admin panel, where admins manage projects, servers, roles, sync and webhooks" src="apps/web/public/landing/admin-panel-light.webp">
+</picture>
+
+*The admin panel, where admins manage projects, servers, roles, sync and webhooks.*
+
+## What MCID is
+
+A member signs in with Discord once, and every club project that uses MCID knows who they are:
+
+1. A member clicks "Login with Micro Club" in a project.
+2. The project sends the browser to MCID. MCID sends the member to Discord, unless they already signed in on another club project.
+3. MCID checks that the member belongs to the server and holds a role the project accepts, then sends the browser back to the project with a one-time code.
+4. The project's backend exchanges the code, together with its API key, for a session token for that member.
+
+After that, the project asks MCID who the member is and what they may do, so no project has to talk to Discord for identity.
+
+What you can do with it:
+
+- **Sign-in across projects** with a Discord account (SSO).
+- **Role and permission checks** for members, based on their Discord roles.
+- **Signed inbound webhooks**: a schema-validated endpoint that lets a project send MCID structured data, such as a form or an event.
+- **The admin panel** to manage projects, servers, roles, synchronisation with Discord and webhooks.
+- **`mcid-cli`** to do the same from a terminal.
+
+## What uses MCID
+
+| Project | What it uses MCID for |
+|---|---|
+| DevLeaderboard | SSO sign-in, an inbound webhook for account linking, and `/identities` to build a roster |
+| HR-Events | SSO, permission checks, member lookup, webhook submission and rotation, and Discord provisioning |
+| mc-lab | Full SSO login, role capture and `/auth/logout` |
+| multAI | Admin SSO and live role lookup |
+
+To connect a project, start with [What is MCID](apps/web/src/content/docs/start-here/what-is-mcid.mdx) and the [Quickstart](apps/web/src/content/docs/start-here/quickstart.mdx) in the developer documentation.
+
+## Repository layout
 
 ```
 apps/
   api/                 NestJS 11 API (Drizzle + Postgres + Redis) — deployed with Docker
   web/                 Next.js 16 admin panel                    — deployed on Vercel
-  cli/                 mcid-cli, the MCID command-line client (MVP: Inbound Webhooks)
+  cli/                 mcid-cli, the MCID command-line client (projects, servers, members, roles, access, sync, webhooks, dev tools)
 packages/
   contracts/           Types and constants shared by api and web (compiled, CJS + .d.ts)
   form-schema/         Inbound webhook FormSchema types, schema validator and condition evaluator, shared by api and cli
