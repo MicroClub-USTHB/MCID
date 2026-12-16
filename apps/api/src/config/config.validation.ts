@@ -63,7 +63,9 @@ const productionBaseUrlSchema = baseUrlSchema
     if (url.protocol !== 'https:') {
       return helpers.error('baseUrl.httpsOnly');
     }
-    const host = url.hostname.toLowerCase();
+    // URL.hostname keeps a trailing dot (`localhost.`), which RFC 6761
+    // section 6.3 also treats as loopback.
+    const host = url.hostname.toLowerCase().replace(/\.+$/, '');
     if (
       host === 'localhost' ||
       host.endsWith('.localhost') ||

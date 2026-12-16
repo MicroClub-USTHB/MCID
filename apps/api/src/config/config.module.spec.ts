@@ -172,6 +172,15 @@ describe('configuration validation', () => {
     ['http on localhost', 'http://localhost:3000', HTTPS_ONLY],
     ['https on localhost', 'https://localhost:3000', NOT_LOOPBACK],
     ['a .localhost name', 'https://mcid.localhost', NOT_LOOPBACK],
+    // URL.hostname keeps a trailing dot, and RFC 6761 section 6.3 treats
+    // localhost. and names under .localhost. as loopback too.
+    ['localhost with a trailing dot', 'https://localhost.', NOT_LOOPBACK],
+    [
+      'a .localhost name with a trailing dot',
+      'https://api.localhost.',
+      NOT_LOOPBACK,
+    ],
+    ['LOCALHOST with a trailing dot', 'https://LOCALHOST.:8443', NOT_LOOPBACK],
     ['127.0.0.1', 'https://127.0.0.1', NOT_LOOPBACK],
     ['another 127 address', 'https://127.1.2.3:8443', NOT_LOOPBACK],
     ['the IPv6 loopback', 'https://[::1]:3000', NOT_LOOPBACK],
