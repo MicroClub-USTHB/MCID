@@ -33,8 +33,13 @@ export interface PublicJwk {
 const SEAL_VERSION = 'v1';
 const SEAL_CIPHER = 'aes-256-gcm';
 const IV_BYTES = 12;
-/** `openssl rand -base64 32` prints 44 characters ending in one `=`. */
-const MASTER_KEY_PATTERN = /^[A-Za-z0-9+/]{43}=$/;
+/** The full GCM tag. A shorter one would make a forged seal easier to find. */
+const TAG_BYTES = 16;
+/**
+ * SIGNING_MASTER_KEY as `openssl rand -base64 32` prints it: 44 characters
+ * ending in one `=`. The boot-time config check uses it too.
+ */
+export const MASTER_KEY_PATTERN = /^[A-Za-z0-9+/]{43}=$/;
 
 /** Decodes SIGNING_MASTER_KEY, which must be 32 random bytes in base64. */
 export function parseMasterKey(value: string): Buffer {
@@ -142,7 +147,17 @@ export function openPrivateKey(
   const [, iv, tag, ciphertext] = parts.map((part) =>
     Buffer.from(part, 'base64url'),
   );
-  const decipher = createDecipheriv(SEAL_CIPHER, master, iv);
+  if (iv.length !== IV_BYTES) {
+    throw new Error('Sealed signing key has an IV of the wrong length');
+  }
+  if (tag.length !== TAG_BYTES) {
+    throw new Error(
+      'Sealed signing key has an authentication tag of the wrong length',
+    );
+  }
+  const decipher = createDecipheriv(SEAL_CIPHER, master, iv, {
+    authTagLength: TAG_BYTES,
+  });
   decipher.setAAD(additionalData(kid));
   decipher.setAuthTag(tag);
   const der = Buffer.concat([decipher.update(ciphertext), decipher.final()]);

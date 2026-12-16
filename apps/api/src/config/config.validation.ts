@@ -1,4 +1,5 @@
 import Joi from 'joi';
+import { MASTER_KEY_PATTERN } from '../modules/keys/key-material';
 
 const ssoCookieDomainSchema = Joi.when('NODE_ENV', {
   is: 'production',
@@ -19,11 +20,82 @@ const legacySsoCookieDomainSchema = Joi.string()
       'LEGACY_SSO_COOKIE_DOMAIN must be a hostname with an optional leading dot',
   });
 
+/**
+ * BASE_URL is the token issuer: MCID appends `/api` to it as text, and the
+ * discovery document that shows it is public. A query or a fragment would
+ * swallow `/api`, and a user or password would be published. The raw text is
+ * checked too, because a bare `?`, `#` or `@` leaves the parsed URL's fields
+ * empty. A path prefix stays allowed. No message repeats the value.
+ */
+const baseUrlSchema = Joi.string()
+  .uri({ scheme: ['http', 'https'] })
+  .custom((value: string, helpers) => {
+    if (value.includes('?') || value.includes('#')) {
+      return helpers.error('baseUrl.queryOrFragment');
+    }
+    const authority = value.split('://')[1]?.split('/')[0] ?? '';
+    const url = new URL(value);
+    if (authority.includes('@') || url.username || url.password) {
+      return helpers.error('baseUrl.credentials');
+    }
+    return value;
+  })
+  .messages({
+    'any.required':
+      'BASE_URL is required in production. Set the public address of the API, for example https://mcid.microclub.dz',
+    'string.uri': 'BASE_URL must be an http or https URL',
+    'string.uriCustomScheme': 'BASE_URL must be an http or https URL',
+    'baseUrl.queryOrFragment':
+      'BASE_URL must have no query or fragment: MCID adds /api to it to name the token issuer',
+    'baseUrl.credentials':
+      'BASE_URL must have no user or password: the discovery document that shows it is public',
+  });
+
+/**
+ * Production adds two rules: OpenID Connect requires an https issuer, and a
+ * project cannot reach an issuer on a loopback address. The parsed hostname
+ * is checked, so other spellings of 127.0.0.1 (such as 2130706433) are
+ * caught too. Development and tests keep http and localhost.
+ */
+const productionBaseUrlSchema = baseUrlSchema
+  .custom((value: string, helpers) => {
+    const url = new URL(value);
+    if (url.protocol !== 'https:') {
+      return helpers.error('baseUrl.httpsOnly');
+    }
+    // URL.hostname keeps a trailing dot (`localhost.`), which RFC 6761
+    // section 6.3 also treats as loopback.
+    const host = url.hostname.toLowerCase().replace(/\.+$/, '');
+    if (
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host === '0.0.0.0' ||
+      host === '[::1]' ||
+      /^127\.\d+\.\d+\.\d+$/.test(host)
+    ) {
+      return helpers.error('baseUrl.loopback');
+    }
+    return value;
+  })
+  .messages({
+    'baseUrl.httpsOnly':
+      'BASE_URL must use https in production: it is the token issuer, and OpenID Connect requires an https issuer',
+    'baseUrl.loopback':
+      'BASE_URL must not be localhost or a loopback address in production: projects could not reach the token issuer',
+  });
+
 export const configValidationSchema = Joi.object({
   NODE_ENV: Joi.string()
     .valid('development', 'production', 'test')
     .default('development'),
   PORT: Joi.number().port().default(3000),
+  // The public address of the API and the token issuer (`<BASE_URL>/api`).
+  // Without it production would publish http://localhost:3000 as the issuer.
+  BASE_URL: Joi.when('NODE_ENV', {
+    is: 'production',
+    then: productionBaseUrlSchema.required(),
+    otherwise: baseUrlSchema.allow('').optional(),
+  }),
   DATABASE_URL: Joi.string().required().messages({
     'any.required':
       'DATABASE_URL is required — set postgresql://user:pass@host:5432/db',
@@ -123,17 +195,14 @@ export const configValidationSchema = Joi.object({
   // keys module stays off, which only development and tests allow.
   SIGNING_MASTER_KEY: Joi.when('NODE_ENV', {
     is: 'production',
-    then: Joi.string()
-      .pattern(/^[A-Za-z0-9+/]{43}=$/)
-      .required()
-      .messages({
-        'any.required':
-          'SIGNING_MASTER_KEY is required in production. Generate with openssl rand -base64 32',
-        'string.pattern.base':
-          'SIGNING_MASTER_KEY must be 32 random bytes in base64 (openssl rand -base64 32)',
-      }),
+    then: Joi.string().pattern(MASTER_KEY_PATTERN).required().messages({
+      'any.required':
+        'SIGNING_MASTER_KEY is required in production. Generate with openssl rand -base64 32',
+      'string.pattern.base':
+        'SIGNING_MASTER_KEY must be 32 random bytes in base64 (openssl rand -base64 32)',
+    }),
     otherwise: Joi.string()
-      .pattern(/^[A-Za-z0-9+/]{43}=$/)
+      .pattern(MASTER_KEY_PATTERN)
       .allow('')
       .default('')
       .messages({

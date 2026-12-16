@@ -132,6 +132,34 @@ describe('sealPrivateKey and openPrivateKey', () => {
     expect(() => openPrivateKey(tampered, kid, key)).toThrow();
   });
 
+  it('refuses a truncated authentication tag', () => {
+    // Before Node 26, GCM accepts a tag cut to 4 bytes unless the tag length
+    // is pinned, and the untouched ciphertext then opens.
+    const key = master();
+    const { kid, privateKey } = generateSigningKey();
+    const [version, iv, tag, ct] = sealPrivateKey(privateKey, kid, key).split(
+      '.',
+    );
+    const short = Buffer.from(tag, 'base64url').subarray(0, 4);
+    const truncated = [version, iv, short.toString('base64url'), ct].join('.');
+    expect(() => openPrivateKey(truncated, kid, key)).toThrow(
+      /authentication tag of the wrong length/,
+    );
+  });
+
+  it('refuses an IV that is not 12 bytes', () => {
+    const key = master();
+    const { kid, privateKey } = generateSigningKey();
+    const [version, , tag, ct] = sealPrivateKey(privateKey, kid, key).split(
+      '.',
+    );
+    const longIv = randomBytes(16).toString('base64url');
+    const sealed = [version, longIv, tag, ct].join('.');
+    expect(() => openPrivateKey(sealed, kid, key)).toThrow(
+      /IV of the wrong length/,
+    );
+  });
+
   it('refuses a private key that does not match its kid', () => {
     // Sealed under the right additional data, but holding another key: a
     // mismatch must be an error, never a silent use.
