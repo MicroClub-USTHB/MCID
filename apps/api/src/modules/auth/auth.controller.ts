@@ -434,7 +434,12 @@ export class AuthController {
     description: 'Session valid — member + roles.',
     type: ValidateSessionResponseDto,
   })
-  @ApiUnauthorizedResponse({ description: 'Invalid or expired session token.' })
+  @ApiUnauthorizedResponse({
+    description:
+      'Authentication failed. `code` distinguishes API key failures ' +
+      '(`API_KEY_REQUIRED`, `API_KEY_INVALID`) from invalid or expired session tokens ' +
+      '(`SESSION_INVALID`, `SESSION_EXPIRED`).',
+  })
   @ApiBadRequestResponse({
     description: 'Invalid request body (e.g. empty token).',
   })
