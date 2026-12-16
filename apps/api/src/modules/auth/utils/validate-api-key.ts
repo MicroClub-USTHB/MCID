@@ -1,4 +1,4 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { HttpStatus, UnauthorizedException } from '@nestjs/common';
 import { ProjectsRepository } from '../../projects/projects.repository';
 
 /**
@@ -11,7 +11,12 @@ export async function validateApiKeyAndGetProject(
 ) {
   const project = await projectRepository.findByApiKey(apiKey);
   if (!project) {
-    throw new UnauthorizedException('Invalid API key');
+    throw new UnauthorizedException({
+      statusCode: HttpStatus.UNAUTHORIZED,
+      error: 'Unauthorized',
+      code: 'API_KEY_INVALID',
+      message: 'Invalid API key',
+    });
   }
   return project;
 }

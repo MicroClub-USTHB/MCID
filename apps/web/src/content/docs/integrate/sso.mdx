@@ -188,7 +188,16 @@ curl -s -X POST "$MCID_URL/auth/validate" \
   -d '{ "token": "<session token>" }'
 ```
 
-A 200 returns `{ "member": { ... }, "roles": [ ... ] }`, with roles read live, so a Discord role a member lost counts from the next call. A 401 `Invalid session` means the token is expired, revoked, or was issued to a different project. Tokens never work across projects, even for the same member. The limit is 60 calls a minute, so cache a positive answer for a few seconds on your side instead of calling on every request.
+A 200 returns `{ "member": { ... }, "roles": [ ... ] }`, with roles read live, so a Discord role a member lost counts from the next call. A 401 includes a stable `code` field so your backend can separate API key failures from revoked sessions:
+
+| `code`             | Meaning                                                                                   |
+| ------------------ | ----------------------------------------------------------------------------------------- |
+| `SESSION_INVALID`  | The token does not exist, was revoked, or was issued to a different project.              |
+| `SESSION_EXPIRED`  | The token passed its expiry time and has been deleted.                                    |
+| `API_KEY_REQUIRED` | No `X-API-Key` header was sent. Do not sign the member out.                               |
+| `API_KEY_INVALID`  | The API key is wrong, rotated, or the project is revoked. Do not sign the member out.     |
+
+Tokens never work across projects, even for the same member. The limit is 60 calls a minute, so cache a positive answer for a few seconds on your side instead of calling on every request.
 
 ## Refresh before it expires
 
