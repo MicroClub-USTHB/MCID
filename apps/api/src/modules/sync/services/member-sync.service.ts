@@ -335,9 +335,7 @@ export class MemberSyncService {
     const rolesChanged =
       oldRoles.size !== newRoles.size ||
       !oldRoles.every((role) => newRoles.has(role.id));
-    const lostRoleIds = rolesChanged
-      ? [...oldRoles.keys()].filter((roleId) => !newRoles.has(roleId))
-      : [];
+    let lostRoleIds: string[] = [];
 
     if (rolesChanged) {
       const newRoleIds = [...newRoles.keys()];
@@ -351,6 +349,7 @@ export class MemberSyncService {
         `handleMemberUpdate replaceMemberRoles(${newMember.id})`,
         this.logger,
       );
+      lostRoleIds = previousRoleIds.filter((roleId) => !newRoles.has(roleId));
       this.auditRootRoleChanges(
         newMember.guild,
         newMember.id,

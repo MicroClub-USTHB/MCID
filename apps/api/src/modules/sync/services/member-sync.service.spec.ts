@@ -340,6 +340,40 @@ describe('MemberSyncService', () => {
       await service.handleMemberUpdate(same, same);
       expect(mockMemberRepo.upsertMember).not.toHaveBeenCalled();
     });
+
+    it('computes lost roles from previousRoleIds rather than oldMember.roles.cache', async () => {
+      mockMemberRepo.upsertServerMembership.mockResolvedValue(undefined);
+      mockMemberRepo.replaceMemberRoles.mockResolvedValue([
+        'role-kept',
+        'role-lost-uncached',
+      ]);
+      mockSyncLog.recordEventChange.mockResolvedValue(undefined);
+
+      const oldMember = makeGuildMember({
+        roles: {
+          cache: new Map([['role-kept', { id: 'role-kept' }]]),
+        },
+      });
+      oldMember.roles.cache.every = (fn: any) =>
+        [...oldMember.roles.cache.values()].every(fn);
+
+      const newMember = makeGuildMember({
+        roles: {
+          cache: new Map([
+            ['role-kept', { id: 'role-kept' }],
+            ['role-added', { id: 'role-added' }],
+          ]),
+        },
+      });
+
+      await service.handleMemberUpdate(oldMember, newMember);
+
+      expect(mockSessionRevocation.revokeOnRoleLoss).toHaveBeenCalledWith(
+        'user-1',
+        'guild-1',
+        ['role-lost-uncached'],
+      );
+    });
   });
 
   // ── unregistered guild guard ─────────────────────────────────────────

@@ -490,6 +490,108 @@ describeIf('/api/auth (e2e)', () => {
         count: 1,
       });
     });
+
+    it('lets a member sign back in after leaving and rejoining while the bot missed the join', async () => {
+      const { memberId, serverId, project, roleId } =
+        await seedProjectSessionContext('E2E Rejoin Login');
+
+      // 1. Member leaves the server — membership is deactivated.
+      await app
+        .get(MemberSyncService)
+        .handleMemberRemove(fakeGuildMember(memberId, serverId, [roleId]));
+
+      const [inactive] = await db
+        .select({ isActive: serverMembers.isActive })
+        .from(serverMembers)
+        .where(
+          and(
+            eq(serverMembers.serverId, serverId),
+            eq(serverMembers.memberId, memberId),
+          ),
+        );
+      expect(inactive?.isActive).toBe(false);
+
+      // 2. Member rejoins on Discord while the bot is offline (no handleMemberAdd).
+      // 3. Member signs in via Discord OAuth; Discord confirms membership.
+      const authorizeRes = await request(app.getHttpServer())
+        .get('/api/auth/authorize')
+        .query({
+          client_id: project.id,
+          redirect_uri: 'http://localhost:4000/callback',
+          server_id: serverId,
+          state: 'rejoin-state',
+        })
+        .expect(302);
+
+      const authCookie = (
+        authorizeRes.headers['set-cookie'] as unknown as string[]
+      ).find((c: string) => c.startsWith('mcid_auth_req='))!;
+
+      const discordRes = await request(app.getHttpServer())
+        .get('/api/auth/discord')
+        .set('Cookie', authCookie)
+        .expect(302);
+
+      const oauthState = new URL(discordRes.headers.location).searchParams.get(
+        'state',
+      )!;
+      const loginStateCookie = (
+        discordRes.headers['set-cookie'] as unknown as string[]
+      ).find((c: string) => c.startsWith('mcid_login_state_'))!;
+
+      nock.cleanAll();
+      mockDiscordToken('rejoin-access-token');
+      mockDiscordProfile({
+        id: memberId,
+        username: 'testadmin',
+        email: 'admin@discord.test',
+      });
+      mockDiscordGuildMember(serverId, { roles: [roleId] });
+      mockDiscordGuildRoles(serverId, [
+        { id: roleId, name: 'Admin', color: 0, position: 1 },
+      ]);
+
+      const callbackRes = await request(app.getHttpServer())
+        .get('/api/auth/discord/callback')
+        .set('Cookie', loginStateCookie)
+        .query({ code: 'rejoin-auth-code', state: oauthState })
+        .expect(302);
+
+      const redirectUrl = new URL(callbackRes.headers.location);
+      const code = redirectUrl.searchParams.get('code');
+      expect(code).toBeTruthy();
+      expect(redirectUrl.searchParams.get('state')).toBe('rejoin-state');
+
+      const [reactivated] = await db
+        .select({ isActive: serverMembers.isActive })
+        .from(serverMembers)
+        .where(
+          and(
+            eq(serverMembers.serverId, serverId),
+            eq(serverMembers.memberId, memberId),
+          ),
+        );
+      expect(reactivated?.isActive).toBe(true);
+
+      // Token exchange and validation both call mayUse and must succeed.
+      const tokenRes = await request(app.getHttpServer())
+        .post('/api/auth/token')
+        .set('x-api-key', project.apiKey)
+        .send({
+          clientId: project.id,
+          code,
+          redirectUri: 'http://localhost:4000/callback',
+        })
+        .expect(200);
+
+      expect(tokenRes.body.token).toBeDefined();
+
+      await request(app.getHttpServer())
+        .post('/api/auth/validate')
+        .set('x-api-key', project.apiKey)
+        .send({ token: tokenRes.body.token })
+        .expect(200);
+    });
   });
 
   // ─── POST /api/auth/logout ────────────────────────────────────
