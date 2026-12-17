@@ -56,7 +56,7 @@ The API also tries to migrate when it starts, but the production image has no `s
 With `NODE_ENV=production`, the API validates its environment before it does anything else, and refuses to start when a required variable is missing or malformed. This is deliberate: a secret that silently falls back to an empty value is worse than a service that does not start. With none of them set, the log says:
 
 ```text
-ERROR [ExceptionHandler] Error: Config validation error: DISCORD_TOKEN is required in production — set your Discord bot token. DISCORD_CLIENT_ID is required in production — set from Discord Developer Portal. DISCORD_CLIENT_SECRET is required in production. MC_GUILD_ID is required in production — set your main Discord server ID. MC_EXECUTIVE_ROLE_ID is required in production — set your admin Discord role ID. DISCORD_CALLBACK_URL is required in production. WEBHOOK_ENCRYPTION_KEY is required in production. Generate with openssl rand -hex 32. INBOUND_WEBHOOK_ENCRYPTION_KEY is required in production. Generate with openssl rand -hex 32
+ERROR [ExceptionHandler] Error: Config validation error: DISCORD_TOKEN is required in production — set your Discord bot token. DISCORD_CLIENT_ID is required in production — set from Discord Developer Portal. DISCORD_CLIENT_SECRET is required in production. MC_GUILD_ID is required in production — set your main Discord server ID. MC_EXECUTIVE_ROLE_ID is required in production — set your admin Discord role ID. DISCORD_CALLBACK_URL is required in production. WEBHOOK_ENCRYPTION_KEY is required in production. Generate with openssl rand -hex 32. INBOUND_WEBHOOK_ENCRYPTION_KEY is required in production. Generate with openssl rand -hex 32. SIGNING_MASTER_KEY is required in production. Generate with openssl rand -base64 32
 ```
 
 With everything but the inbound key set:
@@ -66,6 +66,16 @@ ERROR [ExceptionHandler] Error: Config validation error: INBOUND_WEBHOOK_ENCRYPT
 ```
 
 A key that is present but not 64 hex characters stops it too. So does a main server mismatch: when the `servers` table has a main server and `MC_GUILD_ID` names another guild, the API logs `The main server in the database (...) differs from MC_GUILD_ID (...)` and exits, because admin login (which uses `MC_GUILD_ID`) and the permission guard (which uses the main server) would disagree. Outside production it logs the same text as a warning. The full list of variables is in [Local setup](/docs/build/local-setup#environment-variables). The two encryption keys deserve care: there is no key rotation, so a lost or changed key makes the stored secrets it encrypted unreadable. Back the keys up with the other secrets.
+
+## Token signing keys
+
+MCID keeps the keys it will sign tokens with in the `signing_keys` table. Each key is an ES256 (P-256) key pair. The public half is published, and the private half is stored encrypted under `SIGNING_MASTER_KEY`, bound to its key ID so a stored key cannot be copied to another row. Only `KeysService` in `apps/api/src/modules/keys` opens a private key.
+
+- **Rotation.** A timer in the API, every 15 minutes and a second after boot, keeps one key signing. When a key has signed for `SIGNING_KEY_ROTATE_DAYS`, the next one takes over. The next key is published `SIGNING_KEY_PUBLISH_AHEAD_HOURS` before it signs, and the old one stays published `SIGNING_KEY_KEEP_AFTER_HOURS` after it stops, so a project that cached the key set never meets an unknown key. Several API instances can run the timer at once: a Postgres advisory lock makes them take turns, so only one key is created.
+- **Where projects read them.** `GET /api/oauth/jwks` lists every published key, and `GET /api/.well-known/openid-configuration` names the issuer (`<BASE_URL>/api`) and that address. Both are public and cached for 5 minutes.
+- **Withdrawing a key.** If a private key may have leaked, a root admin calls `POST /api/admin/signing-keys/{kid}/withdraw` (`GET /api/admin/signing-keys` lists the keys and their stage). The key leaves the key set at once, the next key or a new one signs from then on, and an `access` / `signing_key_withdrawn` row goes to the audit log.
+- **A lost or changed master key.** Keys sealed under the old master key can no longer be opened, so signing fails until they are gone. Set the new `SIGNING_MASTER_KEY`, then withdraw every published key: a new key, sealed under the new master key, signs at once. Tokens signed with the old keys stop verifying.
+- **Undoing the migration.** `apps/api/src/database/migrations/down/0017_signing_keys.sql` drops the table. Neither Drizzle nor the boot runs it, so apply it by hand with `psql -f`. It sits in `down/` on purpose: the image concatenates every `migrations/*.sql` and runs the result on each boot, so an undo file next to the migrations would drop the table on every start.
 
 ## Health
 
@@ -256,4 +266,4 @@ The requested resource isn't a valid image for /landing/admin-panel-light.webp r
 
 **Fix.** If you add a new kind of public file, make sure `proxy.ts` does not redirect it. The matcher lists the image extensions that are let through, so a new extension must be added there. See [Web guide](/docs/build/web-guide#who-gets-in).
 
-Source: `README.md`, `apps/api/Dockerfile`, `apps/api/docker-compose.prod.yml`, `apps/api/docker-compose.yml`, `apps/api/DEPLOY.md`, `apps/api/src/app.controller.ts`, `apps/api/src/config/config.module.ts`, `apps/api/src/common/redis/redis.service.ts`, `apps/api/src/database/database-init.service.ts`, `apps/api/src/database/entities/server.entity.ts`, `apps/api/src/modules/audit/audit.service.ts`, `apps/api/src/modules/inbound-webhooks/inbound-webhooks.service.ts`, `apps/web/src/proxy.ts`, `apps/web/src/features/monitoring`, `.github/workflows/ci.yml`.
+Source: `README.md`, `apps/api/Dockerfile`, `apps/api/docker-compose.prod.yml`, `apps/api/docker-compose.yml`, `apps/api/DEPLOY.md`, `apps/api/src/app.controller.ts`, `apps/api/src/config/config.module.ts`, `apps/api/src/common/redis/redis.service.ts`, `apps/api/src/database/database-init.service.ts`, `apps/api/src/database/entities/server.entity.ts`, `apps/api/src/modules/audit/audit.service.ts`, `apps/api/src/modules/inbound-webhooks/inbound-webhooks.service.ts`, `apps/web/src/proxy.ts`, `apps/web/src/features/monitoring`, `.github/workflows/ci.yml`, `apps/api/src/modules/keys`.
