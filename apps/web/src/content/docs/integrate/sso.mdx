@@ -284,7 +284,7 @@ Deploy the migration by setting `LEGACY_SSO_COOKIE_DOMAIN` to the old `SSO_COOKI
 
 When a request to `/api/auth/sso/session`, `/api/auth/sso/authorize`, `/api/auth/sso/logout`, `/api/auth/sso/sessions`, or `/api/auth/discord/callback` carries the old `mcid_sso` cookie, MCID clears both its host-only and configured domain variants. The old cookie does not authenticate the request, so the member signs in with Discord once more. Remove `LEGACY_SSO_COOKIE_DOMAIN` after `SSO_TTL_SEC` has elapsed. `SSO_TTL_SEC` defaults to 30 days.
 
-Clearing a browser cookie does not revoke a token that someone already copied. MCID does not automatically revoke existing SSO sessions during this migration. If an exposure is suspected, an operator can remove the affected rows from the `sso_sessions` table manually.
+Clearing a browser cookie does not revoke a token that someone already copied. MCID does not automatically revoke existing SSO sessions during this migration. Operators remove the existing rows from the `sso_sessions` table right after the deploy, see `apps/api/DEPLOY.md`.
 
 ## Rules to keep
 
