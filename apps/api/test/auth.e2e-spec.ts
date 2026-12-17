@@ -31,14 +31,19 @@ import {
   roles,
   ssoSessions,
   members,
+  auditLogs,
+  projectRoles,
+  serverMembers,
+  serverMemberRoles,
 } from '../src/database/entities';
 import { createHash } from 'crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import nock from 'nock';
 import { hashSessionToken } from '../src/common/utils/session-token.util';
 import { hashSsoToken } from '../src/common/utils/sso-token.util';
 import { hashRefreshToken } from '../src/common/utils/refresh-token.util';
 import { AuditService } from '../src/modules/audit/audit.service';
+import { MemberSyncService } from '../src/modules/sync/services/member-sync.service';
 import { SsoService } from '../src/modules/auth/services/sso.service';
 
 const DB_URL = process.env.DATABASE_URL;
@@ -64,6 +69,34 @@ describeIf('/api/auth (e2e)', () => {
 
     return { ...adminCtx, project };
   };
+
+  const roleCache = (ids: string[]) => {
+    const values = ids.map((id) => ({ id }));
+    return {
+      size: ids.length,
+      keys: () => ids,
+      has: (id: string) => ids.includes(id),
+      every: (fn: (role: { id: string }) => boolean) => values.every(fn),
+    };
+  };
+
+  const fakeGuildMember = (
+    memberId: string,
+    serverId: string,
+    roleIds: string[] = [],
+  ) =>
+    ({
+      id: memberId,
+      guild: { id: serverId, roles: { cache: new Map() } },
+      user: {
+        username: 'testadmin',
+        globalName: 'Test Admin',
+        avatar: null,
+      },
+      nickname: null,
+      joinedAt: new Date(),
+      roles: { cache: roleCache(roleIds) },
+    }) as any;
 
   beforeAll(async () => {
     enableNock();
@@ -295,6 +328,269 @@ describeIf('/api/auth (e2e)', () => {
         .set('x-api-key', project.apiKey)
         .send({})
         .expect(400);
+    });
+  });
+
+  // ─── Access revocation from sync events ────────────────────────
+
+  describe('access revocation', () => {
+    async function waitForRevocationAudits(memberId: string) {
+      for (let attempt = 0; attempt < 50; attempt++) {
+        const rows = await db
+          .select()
+          .from(auditLogs)
+          .where(
+            and(
+              eq(auditLogs.action, 'sessions_revoked'),
+              eq(auditLogs.entityId, memberId),
+            ),
+          );
+        if (rows.length > 0) return rows;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return [];
+    }
+
+    it('rejects and deletes the session after the member leaves the server', async () => {
+      const { bearerToken, memberId, serverId, project } =
+        await seedProjectSessionContext('E2E Leave Revokes');
+
+      await db.insert(ssoSessions).values({
+        memberId,
+        tokenHash: hashSsoToken('sso-before-leaving'),
+        expiresAt: new Date(Date.now() + 3_600_000),
+      });
+
+      await request(app.getHttpServer())
+        .post('/api/auth/validate')
+        .set('x-api-key', project.apiKey)
+        .send({ token: bearerToken })
+        .expect(200);
+
+      await app
+        .get(MemberSyncService)
+        .handleMemberRemove(fakeGuildMember(memberId, serverId, [project.id]));
+
+      await request(app.getHttpServer())
+        .post('/api/auth/validate')
+        .set('x-api-key', project.apiKey)
+        .send({ token: bearerToken })
+        .expect(401);
+
+      const remaining = await db
+        .select()
+        .from(sessions)
+        .where(eq(sessions.memberId, memberId));
+      expect(remaining).toHaveLength(0);
+
+      // Leaving the main server also ends the global SSO session.
+      const remainingSso = await db
+        .select()
+        .from(ssoSessions)
+        .where(eq(ssoSessions.memberId, memberId));
+      expect(remainingSso).toHaveLength(0);
+
+      const audits = await waitForRevocationAudits(memberId);
+      expect(audits).toHaveLength(1);
+      expect(audits[0].details).toMatchObject({
+        reason: 'left_server',
+        serverId,
+        count: 2,
+      });
+    });
+
+    it('never leaves a live session when a refresh races the removal', async () => {
+      const { bearerToken, memberId, serverId, project } =
+        await seedProjectSessionContext('E2E Refresh Race');
+      const rawRefresh = 'race-refresh-token';
+      await db
+        .update(sessions)
+        .set({ refreshTokenHash: hashRefreshToken(rawRefresh) })
+        .where(eq(sessions.token, hashSessionToken(bearerToken)));
+
+      const refresh = request(app.getHttpServer())
+        .post('/api/auth/token/refresh')
+        .set('Authorization', `Bearer ${bearerToken}`)
+        .send({ refreshToken: rawRefresh });
+
+      const removal = app
+        .get(MemberSyncService)
+        .handleMemberRemove(fakeGuildMember(memberId, serverId));
+
+      const [refreshRes] = await Promise.all([refresh, removal]);
+      expect([200, 401]).toContain(refreshRes.status);
+
+      const live = await db
+        .select()
+        .from(sessions)
+        .where(
+          and(eq(sessions.memberId, memberId), eq(sessions.serverId, serverId)),
+        );
+      expect(live).toHaveLength(0);
+
+      await request(app.getHttpServer())
+        .post('/api/auth/validate')
+        .set('x-api-key', project.apiKey)
+        .send({ token: bearerToken })
+        .expect(401);
+
+      if (refreshRes.status === 200) {
+        await request(app.getHttpServer())
+          .post('/api/auth/validate')
+          .set('x-api-key', project.apiKey)
+          .send({ token: refreshRes.body.accessToken })
+          .expect(401);
+      }
+    });
+
+    it('revokes only the affected project when the member loses a required role', async () => {
+      const { bearerToken, memberId, serverId, project, roleId } =
+        await seedProjectSessionContext('E2E Lost Role');
+      await db.insert(projectRoles).values({
+        projectId: project.id,
+        roleId,
+      });
+
+      const otherProject = await seedTestProject(db, serverId, {
+        name: 'E2E Unaffected Project',
+      });
+      const otherToken = 'unaffected-project-token';
+      await db.insert(sessions).values({
+        id: crypto.randomUUID(),
+        memberId,
+        projectId: otherProject.id,
+        serverId,
+        token: hashSessionToken(otherToken),
+        expiresAt: new Date(Date.now() + 3_600_000),
+      });
+
+      const oldMember = fakeGuildMember(memberId, serverId, [roleId]);
+      const newMember = fakeGuildMember(memberId, serverId, []);
+      await app.get(MemberSyncService).handleMemberUpdate(oldMember, newMember);
+
+      await request(app.getHttpServer())
+        .post('/api/auth/validate')
+        .set('x-api-key', project.apiKey)
+        .send({ token: bearerToken })
+        .expect(401);
+
+      // A project on the same server with no role requirement keeps its session.
+      await request(app.getHttpServer())
+        .post('/api/auth/validate')
+        .set('x-api-key', otherProject.apiKey)
+        .send({ token: otherToken })
+        .expect(200);
+
+      const audits = await waitForRevocationAudits(memberId);
+      expect(audits).toHaveLength(1);
+      expect(audits[0].details).toMatchObject({
+        reason: 'lost_role',
+        serverId,
+        projectId: project.id,
+        count: 1,
+      });
+    });
+
+    it('lets a member sign back in after leaving and rejoining while the bot missed the join', async () => {
+      const { memberId, serverId, project, roleId } =
+        await seedProjectSessionContext('E2E Rejoin Login');
+
+      // 1. Member leaves the server — membership is deactivated.
+      await app
+        .get(MemberSyncService)
+        .handleMemberRemove(fakeGuildMember(memberId, serverId, [roleId]));
+
+      const [inactive] = await db
+        .select({ isActive: serverMembers.isActive })
+        .from(serverMembers)
+        .where(
+          and(
+            eq(serverMembers.serverId, serverId),
+            eq(serverMembers.memberId, memberId),
+          ),
+        );
+      expect(inactive?.isActive).toBe(false);
+
+      // 2. Member rejoins on Discord while the bot is offline (no handleMemberAdd).
+      // 3. Member signs in via Discord OAuth; Discord confirms membership.
+      const authorizeRes = await request(app.getHttpServer())
+        .get('/api/auth/authorize')
+        .query({
+          client_id: project.id,
+          redirect_uri: 'http://localhost:4000/callback',
+          server_id: serverId,
+          state: 'rejoin-state',
+        })
+        .expect(302);
+
+      const authCookie = (
+        authorizeRes.headers['set-cookie'] as unknown as string[]
+      ).find((c: string) => c.startsWith('mcid_auth_req='))!;
+
+      const discordRes = await request(app.getHttpServer())
+        .get('/api/auth/discord')
+        .set('Cookie', authCookie)
+        .expect(302);
+
+      const oauthState = new URL(discordRes.headers.location).searchParams.get(
+        'state',
+      )!;
+      const loginStateCookie = (
+        discordRes.headers['set-cookie'] as unknown as string[]
+      ).find((c: string) => c.startsWith('mcid_login_state_'))!;
+
+      nock.cleanAll();
+      mockDiscordToken('rejoin-access-token');
+      mockDiscordProfile({
+        id: memberId,
+        username: 'testadmin',
+        email: 'admin@discord.test',
+      });
+      mockDiscordGuildMember(serverId, { roles: [roleId] });
+      mockDiscordGuildRoles(serverId, [
+        { id: roleId, name: 'Admin', color: 0, position: 1 },
+      ]);
+
+      const callbackRes = await request(app.getHttpServer())
+        .get('/api/auth/discord/callback')
+        .set('Cookie', loginStateCookie)
+        .query({ code: 'rejoin-auth-code', state: oauthState })
+        .expect(302);
+
+      const redirectUrl = new URL(callbackRes.headers.location);
+      const code = redirectUrl.searchParams.get('code');
+      expect(code).toBeTruthy();
+      expect(redirectUrl.searchParams.get('state')).toBe('rejoin-state');
+
+      const [reactivated] = await db
+        .select({ isActive: serverMembers.isActive })
+        .from(serverMembers)
+        .where(
+          and(
+            eq(serverMembers.serverId, serverId),
+            eq(serverMembers.memberId, memberId),
+          ),
+        );
+      expect(reactivated?.isActive).toBe(true);
+
+      // Token exchange and validation both call mayUse and must succeed.
+      const tokenRes = await request(app.getHttpServer())
+        .post('/api/auth/token')
+        .set('x-api-key', project.apiKey)
+        .send({
+          clientId: project.id,
+          code,
+          redirectUri: 'http://localhost:4000/callback',
+        })
+        .expect(200);
+
+      expect(tokenRes.body.token).toBeDefined();
+
+      await request(app.getHttpServer())
+        .post('/api/auth/validate')
+        .set('x-api-key', project.apiKey)
+        .send({ token: tokenRes.body.token })
+        .expect(200);
     });
   });
 
@@ -1019,6 +1315,72 @@ describeIf('/api/auth (e2e)', () => {
         expect(location).toMatch(/[?&]code=/);
         expect(location).toContain('state=csrf-sso');
         expect(location).not.toContain('discord.com');
+      });
+
+      it('redirects not_in_server when the member is no longer active in the server', async () => {
+        const { memberId, serverId } = await seedAdminContext(db);
+        const project = await seedTestProject(db, serverId, {
+          name: 'SSO Left Server',
+        });
+        const rawToken = 'sso-left-server-token';
+        await seedSsoSession(memberId, rawToken);
+        await db
+          .update(serverMembers)
+          .set({ isActive: false })
+          .where(
+            and(
+              eq(serverMembers.serverId, serverId),
+              eq(serverMembers.memberId, memberId),
+            ),
+          );
+
+        const res = await request(app.getHttpServer())
+          .get('/api/auth/sso/authorize')
+          .query({
+            client_id: project.id,
+            redirect_uri: 'http://localhost:4000/callback',
+            server_id: serverId,
+            state: 'csrf-left',
+          })
+          .set('Cookie', [`mcid_sso=${rawToken}`])
+          .expect(302);
+
+        const location = new URL(res.headers.location);
+        expect(location.searchParams.get('error')).toBe('not_in_server');
+        expect(location.searchParams.get('state')).toBe('csrf-left');
+        expect(location.searchParams.get('code')).toBeNull();
+      });
+
+      it('redirects insufficient_roles when the member lost the required role', async () => {
+        const { memberId, serverId, roleId } = await seedAdminContext(db);
+        const project = await seedTestProject(db, serverId, {
+          name: 'SSO Lost Role',
+        });
+        await db.insert(projectRoles).values({
+          projectId: project.id,
+          roleId,
+        });
+        await db
+          .delete(serverMemberRoles)
+          .where(eq(serverMemberRoles.memberId, memberId));
+        const rawToken = 'sso-lost-role-token';
+        await seedSsoSession(memberId, rawToken);
+
+        const res = await request(app.getHttpServer())
+          .get('/api/auth/sso/authorize')
+          .query({
+            client_id: project.id,
+            redirect_uri: 'http://localhost:4000/callback',
+            server_id: serverId,
+            state: 'csrf-lost-role',
+          })
+          .set('Cookie', [`mcid_sso=${rawToken}`])
+          .expect(302);
+
+        const location = new URL(res.headers.location);
+        expect(location.searchParams.get('error')).toBe('insufficient_roles');
+        expect(location.searchParams.get('state')).toBe('csrf-lost-role');
+        expect(location.searchParams.get('code')).toBeNull();
       });
 
       it('falls back to the Discord-OAuth flow when no SSO cookie is present', async () => {

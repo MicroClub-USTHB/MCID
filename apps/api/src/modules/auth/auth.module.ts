@@ -8,6 +8,7 @@ import { DiscordIdentityService } from './services/discord-identity.service';
 import { SessionIssuanceService } from './services/session-issuance.service';
 import { SsoService } from './services/sso.service';
 import { SessionLifecycleService } from './services/session-lifecycle.service';
+import { SessionRevocationService } from './services/session-revocation.service';
 import { SessionRepository } from './repositories/session.repository';
 import { MemberRepository } from './repositories/member.repository';
 import { OAuthStateRepository } from './repositories/oauth-state.repository';
@@ -33,6 +34,7 @@ import { AuditModule } from '../audit/audit.module';
     SessionIssuanceService,
     SsoService,
     SessionLifecycleService,
+    SessionRevocationService,
     SessionRepository,
     MemberRepository,
     OAuthStateRepository,
@@ -43,6 +45,11 @@ import { AuditModule } from '../audit/audit.module';
     SsoSessionRepository,
     SessionGuard,
   ],
-  exports: [AuthService, AdminAuthService, SsoService],
+  exports: [
+    AuthService,
+    AdminAuthService,
+    SsoService,
+    SessionRevocationService,
+  ],
 })
 export class AuthModule {}
