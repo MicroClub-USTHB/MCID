@@ -167,9 +167,34 @@ What else changes for running clients:
   old cookie sign in with Discord once more. Remove
   `LEGACY_SSO_COOKIE_DOMAIN` after `SSO_TTL_SEC` has elapsed (30 days by
   default).
-- Clearing a cookie does not revoke tokens someone already copied. If
-  exposure is suspected, an operator can manually remove affected rows from
-  `sso_sessions`.
+- Clearing a cookie in the browser does not revoke a token someone already
+  copied. If `SSO_COOKIE_DOMAIN` was set in production, also delete the old
+  `sso_sessions` rows, see below.
+
+### Delete the old SSO sessions after the deploy
+
+Do this once, when `SSO_COOKIE_DOMAIN` was set in production. Before this
+release the cookie was sent to every project host, so a copy of it keeps working
+against `sso_sessions` until it expires. Members sign in with Discord once more
+anyway, so removing the rows costs nothing.
+
+1. Back up the database (see "Postgres backups" below).
+2. Deploy the release with `LEGACY_SSO_COOKIE_DOMAIN` set and `SSO_COOKIE_DOMAIN`
+   removed, then check `/api/health` returns `200`.
+3. Delete the rows:
+
+   ```bash
+   DB=$(docker ps --filter name=database --format '{{.Names}}' | head -n1)
+   docker exec "$DB" psql -U mcid -d mcid -c "SELECT count(*) FROM sso_sessions;"
+   docker exec "$DB" psql -U mcid -d mcid -c "DELETE FROM sso_sessions;"
+   ```
+
+   Check that `$DB` names this stack's database container before running the
+   rest. Anyone who signed in within the last minutes simply signs in again.
+
+Do not turn this into a migration. The stack re-applies every migration on each
+boot (see "Migrations must be idempotent"), which would sign every member out at
+every restart.
 
 ## 6. Postgres backups
 
