@@ -36,10 +36,15 @@ export class IdentitiesService {
         `"${rawHandle}" is not a valid ${provider} username`,
       );
     }
-    if (!(await this.repository.memberExists(memberId, tx))) {
+    const exists = tx
+      ? await this.repository.memberExists(memberId, tx)
+      : await this.repository.memberExists(memberId);
+    if (!exists) {
       throw new NotFoundException('Member not found');
     }
-    const owner = await this.repository.findOwner(provider, handle, tx);
+    const owner = tx
+      ? await this.repository.findOwner(provider, handle, tx)
+      : await this.repository.findOwner(provider, handle);
     if (owner !== null && owner !== memberId) {
       throw new ConflictException(
         `This ${provider} account is already linked to another member`,
@@ -54,11 +59,15 @@ export class IdentitiesService {
     rawHandle: string,
     tx?: DrizzleTx,
   ) {
-    const handle = await this.assertLinkable(memberId, provider, rawHandle, tx);
+    const handle = tx
+      ? await this.assertLinkable(memberId, provider, rawHandle, tx)
+      : await this.assertLinkable(memberId, provider, rawHandle);
     try {
-      return await this.repository.upsert({ memberId, provider, handle }, tx);
+      return await (tx
+        ? this.repository.upsert({ memberId, provider, handle }, tx)
+        : this.repository.upsert({ memberId, provider, handle }));
     } catch (error) {
-      if (isUniqueViolation(error)) {
+      if (isProviderHandleConflict(error)) {
         throw new ConflictException(
           `This ${provider} account is already linked to another member`,
         );
@@ -78,14 +87,16 @@ export class IdentitiesService {
   }
 }
 
-function isUniqueViolation(error: unknown): boolean {
+function isProviderHandleConflict(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
-  const err = error as { code?: unknown; cause?: { code?: unknown } };
-  const code =
-    typeof err.code === 'string'
-      ? err.code
-      : typeof err.cause?.code === 'string'
-        ? err.cause.code
-        : undefined;
-  return code === '23505';
+  const err = error as {
+    code?: unknown;
+    constraint?: unknown;
+    cause?: { code?: unknown; constraint?: unknown };
+  };
+  const pg = err.code === '23505' ? err : err.cause;
+  return (
+    pg?.code === '23505' &&
+    pg.constraint === 'uq_member_identities_provider_handle'
+  );
 }

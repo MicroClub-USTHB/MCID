@@ -95,8 +95,8 @@ describe('InboundWebhooksService drafts', () => {
             ? ttlHours
             : fallback,
       } as never,
-      {} as never,
       identities as never,
+      {} as never,
     );
   };
 
