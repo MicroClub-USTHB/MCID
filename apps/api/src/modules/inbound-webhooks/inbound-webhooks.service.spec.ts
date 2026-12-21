@@ -30,6 +30,7 @@ const fakeRedis = () => {
 
 describe('InboundWebhooksService.ingest', () => {
   let repository: { insertSubmission: jest.Mock; [key: string]: jest.Mock };
+  let identities: { assertLinkable: jest.Mock; link: jest.Mock };
   let redis: ReturnType<typeof fakeRedis>;
   let service: InboundWebhooksService;
 
@@ -53,6 +54,10 @@ describe('InboundWebhooksService.ingest', () => {
           Promise.resolve({ id: 'sub-1', receivedAt: new Date() }),
         ),
     };
+    identities = {
+      assertLinkable: jest.fn().mockResolvedValue('octocat'),
+      link: jest.fn().mockResolvedValue(undefined),
+    };
     service = new InboundWebhooksService(
       repository as never,
       { insert: jest.fn().mockResolvedValue(undefined) } as never,
@@ -62,7 +67,7 @@ describe('InboundWebhooksService.ingest', () => {
           name === 'app.inboundWebhookEncryptionKey' ? key : fallback,
       } as never,
       {} as never,
-      { assertLinkable: jest.fn(), link: jest.fn() } as never,
+      identities as never,
     );
   };
 
@@ -205,6 +210,80 @@ describe('InboundWebhooksService.ingest', () => {
       });
       expect(repository.insertSubmission).not.toHaveBeenCalled();
       expect(warn).toHaveBeenCalledWith(expect.stringMatching(/wh-1.*step\.a/));
+    });
+  });
+
+  describe('identity linking inside the submission transaction', () => {
+    const fakeTx = { tx: true };
+
+    beforeEach(() => {
+      build([
+        { key: 'memberId', type: 'string', required: true },
+        { key: 'github', type: 'string', required: true },
+      ]);
+      repository.findByIdWithSecret.mockResolvedValue({
+        id: WEBHOOK,
+        projectId: PROJECT,
+        isActive: true,
+        acceptedOrigins: [],
+        requireSignature: true,
+        rejectUnknownFields: true,
+        signingSecretEnc: encryptSecret(SECRET, KEY),
+        identityMapping: {
+          provider: 'github',
+          memberIdField: 'step.memberId',
+          handleField: 'step.github',
+        },
+        schema: {
+          version: 1,
+          steps: [
+            {
+              key: 'step',
+              fields: [
+                { key: 'memberId', type: 'string', required: true },
+                { key: 'github', type: 'string', required: true },
+              ],
+            },
+          ],
+        },
+      });
+      repository.insertSubmission.mockImplementation(
+        async (data: { onInsert?: (tx: unknown) => Promise<void> }) => {
+          if (data.onInsert) await data.onInsert(fakeTx);
+          return { id: 'sub-1', receivedAt: new Date() };
+        },
+      );
+    });
+
+    it('runs identities.link with the transaction passed to insertSubmission', async () => {
+      await submit(
+        { step: { memberId: 'm-1', github: 'OctoCat' } },
+        NOW / 1000,
+      );
+
+      expect(identities.assertLinkable).toHaveBeenCalledWith(
+        'm-1',
+        'github',
+        'OctoCat',
+      );
+      expect(identities.link).toHaveBeenCalledWith(
+        'm-1',
+        'github',
+        'octocat',
+        fakeTx,
+      );
+    });
+
+    it('propagates a 409 conflict from inside the transaction', async () => {
+      identities.link.mockRejectedValueOnce(
+        new ConflictException(
+          'This github account is already linked to another member',
+        ),
+      );
+
+      await expect(
+        submit({ step: { memberId: 'm-1', github: 'OctoCat' } }, NOW / 1000),
+      ).rejects.toThrow(ConflictException);
     });
   });
 });

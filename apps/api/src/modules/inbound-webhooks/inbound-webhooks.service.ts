@@ -15,7 +15,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { isUUID } from 'class-validator';
 import { AuditRepository } from '../audit/audit.repository';
-import { DrizzleDB } from '../../database/database.constants';
+import { DrizzleDB, DrizzleTx } from '../../database/database.constants';
 import { RedisService } from '../../common/redis/redis.service';
 import {
   encryptSecret,
@@ -817,10 +817,12 @@ export class InboundWebhooksService {
         origin: ctx.origin,
         userAgent: ctx.userAgent,
         fileIds: result.fileIds,
+        ...(link
+          ? { onInsert: (tx) => this.applyIdentityLink(link, tx) }
+          : {}),
       })
       .catch(rethrowFileLost);
 
-    await this.applyIdentityLink(link);
     return this.received(webhook, submission, result.fileIds.length);
   }
 
@@ -944,8 +946,10 @@ export class InboundWebhooksService {
           origin: ctx.origin,
           userAgent: ctx.userAgent,
           fileIds: result.fileIds,
+          ...(link
+            ? { onInsert: (tx) => this.applyIdentityLink(link, tx) }
+            : {}),
         });
-        await this.applyIdentityLink(link);
         return await this.received(
           webhook,
           submission,
@@ -1031,9 +1035,10 @@ export class InboundWebhooksService {
 
   private async applyIdentityLink(
     link: { memberId: string; provider: string; handle: string } | null,
+    tx?: DrizzleTx,
   ): Promise<void> {
     if (link) {
-      await this.identities.link(link.memberId, link.provider, link.handle);
+      await this.identities.link(link.memberId, link.provider, link.handle, tx);
     }
   }
 
