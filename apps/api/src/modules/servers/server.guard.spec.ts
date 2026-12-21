@@ -46,21 +46,54 @@ async function buildGuard(db: any): Promise<ServerActiveGuard> {
 
 describe('ServerActiveGuard', () => {
   describe('server-management bypass', () => {
-    it('returns true immediately for /servers URLs (no DB call needed)', async () => {
-      const db = buildDb([]);
-      const guard = await buildGuard(db);
-      const ctx = buildContext({ url: '/api/servers' });
-      expect(await guard.canActivate(ctx)).toBe(true);
-      expect(db.select).not.toHaveBeenCalled();
-    });
+    it.each([
+      '/api/servers',
+      '/api/servers?isActive=false',
+      '/api/servers/srv-1',
+      '/api/servers/srv-1/disable',
+      '/api/servers/srv-1/enable',
+      '/api/admin/servers/srv-1/channels',
+      '/api/permissions/admin/servers/srv-1/roles/role-1/permissions',
+      '/api/admin/projects/proj-1/servers/srv-1',
+      '/api/admin/projects/servers/srv-1/projects',
+    ])(
+      'returns true immediately for admin route %s (no DB call needed)',
+      async (url) => {
+        const db = buildDb([]);
+        const guard = await buildGuard(db);
+        const ctx = buildContext({
+          url,
+          params: { serverId: 'srv-1' },
+          headers: { authorization: 'Bearer token' },
+        });
+        expect(await guard.canActivate(ctx)).toBe(true);
+        expect(db.select).not.toHaveBeenCalled();
+      },
+    );
 
-    it('returns true for /servers/{id} URLs', async () => {
-      const db = buildDb([]);
-      const guard = await buildGuard(db);
-      const ctx = buildContext({ url: '/api/servers/srv-1/roles' });
-      expect(await guard.canActivate(ctx)).toBe(true);
-      expect(db.select).not.toHaveBeenCalled();
-    });
+    it.each([
+      '/api/servers/srv-1/members',
+      '/api/servers/srv-1/roles',
+      '/api/servers/srv-1/channels',
+      '/api/servers/srv-1/categories',
+      '/api/servers/srv-1/scheduled-events',
+      '/api/servers/srv-1/members?redirect=/admin/servers/',
+    ])(
+      'checks DB and throws ForbiddenException for inactive server on project route %s',
+      async (url) => {
+        const db = buildDb([{ id: 'srv-1', isActive: false }]);
+        const guard = await buildGuard(db);
+        const ctx = buildContext({
+          url,
+          params: { serverId: 'srv-1' },
+          headers: { 'x-api-key': 'mcid_proj_key' },
+        });
+        await expect(guard.canActivate(ctx)).rejects.toThrow(
+          ForbiddenException,
+        );
+        expect(db.select).toHaveBeenCalledTimes(1);
+      },
+    );
   });
 
   describe('no serverId present', () => {

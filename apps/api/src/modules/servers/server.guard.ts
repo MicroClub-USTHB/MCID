@@ -22,9 +22,13 @@ export class ServerActiveGuard implements CanActivate {
       body?: Record<string, string | string[]>;
       headers: Record<string, string>;
     }>();
-    // this allows admin server-management endpoints to bypass active check
-    const url = req.originalUrl ?? '';
-    if (/\/servers(?:\/|$)/.test(url)) {
+    // Allow admin server-management endpoints to bypass active check.
+    const path = (req.originalUrl ?? '').split('?')[0];
+    const isAdminServersRoute =
+      /^(?:\/api)?\/servers(?:\/[^/]+(?:\/(?:enable|disable))?)?\/?$/.test(
+        path,
+      ) || /\/admin\/(?:.*\/)?servers(?:\/|$)/.test(path);
+    if (isAdminServersRoute) {
       return true;
     }
 
