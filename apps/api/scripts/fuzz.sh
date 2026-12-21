@@ -49,7 +49,7 @@ case "${1:-}" in
   --clean)
     echo "==> Cleaning up..."
     docker compose -f "$COMPOSE_FILE" down -v
-    rm -rf "$WORKSPACE/reports" "$WORKSPACE/openapi.json" "$WORKSPACE/cassette.yaml"
+    rm -rf "$WORKSPACE/reports" "$WORKSPACE/openapi.json" "$WORKSPACE/cassette.yaml" "$WORKSPACE/.schemathesis" "$WORKSPACE/schema-coverage.html"
     echo "    Done."
     exit 0
     ;;
@@ -107,6 +107,7 @@ echo ""
 #   response_headers_conformance — required response headers present
 #   use_after_free — stateful: resource deleted then accessed again
 
+EXIT_CODE=0
 docker compose -f "$COMPOSE_FILE" --profile fuzz run --rm fuzzer \
   run \
   http://api:3000/api/docs-json \
@@ -120,27 +121,31 @@ docker compose -f "$COMPOSE_FILE" --profile fuzz run --rm fuzzer \
   --request-timeout=10 \
   --force-color \
   ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} \
-  2>&1 | tee "$REPORT_DIR/schemathesis-${MODE}-$(date +%Y%m%d-%H%M%S).log"
-
-EXIT_CODE=${PIPESTATUS[0]}
+  2>&1 | tee "$REPORT_DIR/schemathesis-${MODE}-$(date +%Y%m%d-%H%M%S).log" || EXIT_CODE=${PIPESTATUS[0]}
 
 # ─── Filter Results ───────────────────────────────────────────────────────────
 # Find the latest junit report
-LATEST_JUNIT=$(ls -t "$REPORT_DIR"/junit-*.xml 2>/dev/null | head -1)
+LATEST_JUNIT=$(ls -t "$REPORT_DIR"/junit-*.xml 2>/dev/null | head -1 || true)
+FILTER_SCRIPT="./scripts/fuzz-filter.py"
 
 if [[ -n "$LATEST_JUNIT" && -f "$LATEST_JUNIT" ]]; then
-  echo ""
-  echo "──────────────────────────────────────────────────────────"
-  echo "  Filtering results to ignore Node.js transport rejections..."
-  echo "──────────────────────────────────────────────────────────"
-  echo ""
-  
-  # Run the filter script
-  ./scripts/fuzz-filter.py "$LATEST_JUNIT"
-  FILTER_EXIT=$?
-  
-  # Override exit code with filter result
-  EXIT_CODE=$FILTER_EXIT
+  if [[ -x "$FILTER_SCRIPT" ]]; then
+    echo ""
+    echo "──────────────────────────────────────────────────────────"
+    echo "  Filtering results to ignore Node.js transport rejections..."
+    echo "──────────────────────────────────────────────────────────"
+    echo ""
+
+    # Run the filter script
+    FILTER_EXIT=0
+    "$FILTER_SCRIPT" "$LATEST_JUNIT" || FILTER_EXIT=$?
+
+    # Override exit code with filter result
+    EXIT_CODE=$FILTER_EXIT
+  else
+    echo ""
+    echo "    Note: $FILTER_SCRIPT not found; skipping result filter."
+  fi
 fi
 
 # ─── Summary ──────────────────────────────────────────────────────────────────

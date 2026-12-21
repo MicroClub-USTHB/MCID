@@ -4,5 +4,7 @@ Test/
 Fuzz/
 FuzzLean/
 FuzzBFS/
+.schemathesis/
+schema-coverage.html
 openapi.json
 *.log
