@@ -49,6 +49,14 @@ import { UpdateInboundWebhookDto } from './dto/update-inbound-webhook.dto';
 import { IdentitiesService } from '../identities/identities.service';
 import { readPayloadPath, type IdentityMapping } from './identity-mapping';
 
+export type WebhookCaller =
+  | { kind: 'admin'; actorId: string | null }
+  | { kind: 'project'; projectId: string };
+
+export type WebhookProjectTarget =
+  | { kind: 'existing'; projectId: string }
+  | { kind: 'new'; serverIds: string[] };
+
 export interface CreateInboundWebhookResult {
   webhook: InboundWebhookRow;
   /** Returned ONCE — never stored in plaintext, never returned again */
@@ -130,15 +138,24 @@ export class InboundWebhooksService {
 
   async prepare(
     dto: Omit<CreateInboundWebhookDto, 'projectId'>,
-    actor: string | null,
-    skipSlugConflictCheck = false,
-    projectId?: string,
-    skipServerAccessCheck = false,
+    caller: WebhookCaller,
+    target: WebhookProjectTarget,
   ): Promise<PreparedWebhookData> {
-    const formSchema = this.assertValidSchema(dto.schema);
+    const formSchema = this.assertValidSchema(dto.schema, caller);
+    return this.prepareValidated(dto, formSchema, caller, target);
+  }
 
-    if (!skipSlugConflictCheck && projectId) {
-      const existing = await this.repository.findBySlug(projectId, dto.slug);
+  private async prepareValidated(
+    dto: Omit<CreateInboundWebhookDto, 'projectId'>,
+    formSchema: FormSchema,
+    caller: WebhookCaller,
+    target: WebhookProjectTarget,
+  ): Promise<PreparedWebhookData> {
+    if (target.kind === 'existing') {
+      const existing = await this.repository.findBySlug(
+        target.projectId,
+        dto.slug,
+      );
       if (existing) {
         throw new ConflictException(
           `Project already has a webhook with slug "${dto.slug}"`,
@@ -147,9 +164,8 @@ export class InboundWebhooksService {
     }
 
     const allowedRoleIds = await this.resolveReaderRoles(
-      projectId ?? 'new-project',
+      target,
       dto.allowedRoleIds,
-      skipServerAccessCheck,
     );
 
     const signingSecret = generateSigningSecret();
@@ -166,7 +182,7 @@ export class InboundWebhooksService {
       allowRoleInheritance: dto.allowRoleInheritance ?? false,
       identityMapping: dto.identityMapping ?? null,
       allowedRoleIds,
-      actor,
+      actor: this.actorId(caller),
     };
   }
 
@@ -214,52 +230,60 @@ export class InboundWebhooksService {
     };
   }
 
+  /**
+   * Create an inbound webhook for either an admin or a project API key.
+   * For project callers, an invalid schema is a 422, a per-project cap is
+   * enforced, and only the id, slug and secret come back.
+   */
   async create(
     dto: CreateInboundWebhookDto,
-    actor: string | null,
-  ): Promise<CreateInboundWebhookResult> {
-    const prepared = await this.prepare(
-      dto,
-      actor,
-      false,
-      dto.projectId,
-      false,
-    );
-    return this.persist(dto.projectId, prepared);
-  }
-
-  /**
-   * Create for the project that owns the API key. Same checks as the admin
-   * create plus a per-project cap, but an invalid schema is a 422 and only
-   * the id, slug and secret come back.
-   */
-  async createForProject(
-    projectId: string,
+    caller: { kind: 'admin'; actorId: string | null },
+  ): Promise<CreateInboundWebhookResult>;
+  async create(
     dto: Omit<CreateInboundWebhookDto, 'projectId'>,
-  ) {
-    const check = validateSchema(dto.schema);
-    if (!check.ok) {
-      throw new UnprocessableEntityException({
-        statusCode: 422,
-        error: 'InvalidSchema',
-        errors: check.errors,
-      });
+    caller: { kind: 'project'; projectId: string },
+  ): Promise<{ id: string; slug: string; secret: string }>;
+  async create(
+    dto: CreateInboundWebhookDto | Omit<CreateInboundWebhookDto, 'projectId'>,
+    caller: WebhookCaller,
+  ): Promise<
+    CreateInboundWebhookResult | { id: string; slug: string; secret: string }
+  > {
+    const projectId =
+      caller.kind === 'project'
+        ? caller.projectId
+        : (dto as CreateInboundWebhookDto).projectId;
+    const formSchema = this.assertValidSchema(dto.schema, caller);
+
+    if (caller.kind === 'project') {
+      const max = this.configService.get<number>(
+        'INBOUND_WEBHOOK_MAX_PER_PROJECT',
+        100,
+      );
+      // ponytail: count-then-insert, two concurrent creates can pass one over the cap; lock the project row if that matters
+      if ((await this.repository.countByProject(projectId)) >= max) {
+        throw new ConflictException({
+          statusCode: 409,
+          error: 'WebhookLimitReached',
+          message: `This project already has the maximum of ${max} inbound webhooks`,
+        });
+      }
     }
-    const max = this.configService.get<number>(
-      'INBOUND_WEBHOOK_MAX_PER_PROJECT',
-      100,
-    );
-    // ponytail: count-then-insert, two concurrent creates can pass one over the cap; lock the project row if that matters
-    if ((await this.repository.countByProject(projectId)) >= max) {
-      throw new ConflictException({
-        statusCode: 409,
-        error: 'WebhookLimitReached',
-        message: `This project already has the maximum of ${max} inbound webhooks`,
-      });
+
+    const prepared = await this.prepareValidated(dto, formSchema, caller, {
+      kind: 'existing',
+      projectId,
+    });
+    const result = await this.persist(projectId, prepared);
+
+    if (caller.kind === 'project') {
+      return {
+        id: result.webhook.id,
+        slug: result.webhook.slug,
+        secret: result.signingSecret,
+      };
     }
-    const prepared = await this.prepare(dto, null, false, projectId, false);
-    const { webhook, signingSecret } = await this.persist(projectId, prepared);
-    return { id: webhook.id, slug: webhook.slug, secret: signingSecret };
+    return result;
   }
 
   async findById(id: string): Promise<InboundWebhookRow> {
@@ -278,31 +302,48 @@ export class InboundWebhooksService {
     return this.repository.listByProjectPage(projectId, limit, offset);
   }
 
+  /**
+   * Update a webhook for either an admin or a project API key. Project callers
+   * may update only name and schema, get a 404 for another project's webhook,
+   * and get a 422 for an invalid schema (admins get a 400).
+   */
   async update(
     id: string,
     dto: UpdateInboundWebhookDto,
-    actor: string | null,
-    via?: { projectId: string },
+    caller: { kind: 'admin'; actorId: string | null },
+  ): Promise<InboundWebhookRow>;
+  async update(
+    id: string,
+    dto: Pick<UpdateInboundWebhookDto, 'name' | 'schema'>,
+    caller: { kind: 'project'; projectId: string },
+  ): Promise<InboundWebhookRow>;
+  async update(
+    id: string,
+    dto: UpdateInboundWebhookDto,
+    caller: WebhookCaller,
   ): Promise<InboundWebhookRow> {
-    await this.findById(id);
+    await this.findForCaller(id, caller);
 
     const patch: Parameters<InboundWebhooksRepository['update']>[1] = {};
     if (dto.name !== undefined) patch.name = dto.name;
-    if (dto.schema !== undefined)
-      patch.schema = this.assertValidSchema(dto.schema);
-    if (dto.acceptedOrigins !== undefined)
-      patch.acceptedOrigins = dto.acceptedOrigins;
-    if (dto.requireSignature !== undefined)
-      patch.requireSignature = dto.requireSignature;
-    if (dto.rejectUnknownFields !== undefined) {
-      patch.rejectUnknownFields = dto.rejectUnknownFields;
+    if (dto.schema !== undefined) {
+      patch.schema = this.assertValidSchema(dto.schema, caller);
     }
-    if (dto.allowRoleInheritance !== undefined) {
-      patch.allowRoleInheritance = dto.allowRoleInheritance;
-    }
-    if (dto.isActive !== undefined) patch.isActive = dto.isActive;
-    if (dto.identityMapping !== undefined) {
-      patch.identityMapping = dto.identityMapping;
+    if (caller.kind === 'admin') {
+      if (dto.acceptedOrigins !== undefined)
+        patch.acceptedOrigins = dto.acceptedOrigins;
+      if (dto.requireSignature !== undefined)
+        patch.requireSignature = dto.requireSignature;
+      if (dto.rejectUnknownFields !== undefined) {
+        patch.rejectUnknownFields = dto.rejectUnknownFields;
+      }
+      if (dto.allowRoleInheritance !== undefined) {
+        patch.allowRoleInheritance = dto.allowRoleInheritance;
+      }
+      if (dto.isActive !== undefined) patch.isActive = dto.isActive;
+      if (dto.identityMapping !== undefined) {
+        patch.identityMapping = dto.identityMapping;
+      }
     }
 
     const updated = await this.repository.update(id, patch);
@@ -311,49 +352,45 @@ export class InboundWebhooksService {
     await this.audit({
       action: 'webhook.updated',
       entityId: id,
-      actorId: actor,
-      details: { fields: Object.keys(patch), ...via },
+      actorId: this.actorId(caller),
+      details: { fields: Object.keys(patch), ...this.callerDetails(caller) },
     });
     return updated;
   }
 
-  /**
-   * Project-key update: name and schema only. A webhook of another project is
-   * a 404, and a schema that fails validation is a 422 (the admin route says 400).
-   */
-  async updateForProject(
+  private assertOwned<T extends InboundWebhookRow>(
+    webhook: T | null | undefined,
     projectId: string,
-    id: string,
-    dto: Pick<UpdateInboundWebhookDto, 'name' | 'schema'>,
-  ): Promise<InboundWebhookRow> {
-    await this.findOwned(projectId, id);
-    if (dto.schema !== undefined) {
-      const result = validateSchema(dto.schema);
-      if (!result.ok) {
-        throw new UnprocessableEntityException({
-          statusCode: 422,
-          error: 'InvalidSchema',
-          errors: result.errors,
-        });
-      }
-    }
-    return this.update(id, { name: dto.name, schema: dto.schema }, null, {
-      projectId,
-    });
-  }
-
-  async rotateSecretForProject(projectId: string, id: string): Promise<string> {
-    await this.findOwned(projectId, id);
-    return this.rotateSecret(id, null, { projectId });
-  }
-
-  private async findOwned(projectId: string, id: string) {
-    const webhook = await this.repository.findById(id);
-    // 404, never confirm that another project's webhook exists
+  ): T {
+    // 404 — never confirm that another project's webhook exists
     if (!webhook || webhook.projectId !== projectId) {
       throw new NotFoundException('Inbound webhook not found');
     }
     return webhook;
+  }
+
+  private async findForCaller(
+    id: string,
+    caller: WebhookCaller,
+  ): Promise<InboundWebhookRow> {
+    const webhook = await this.repository.findById(id);
+    if (caller.kind === 'project') {
+      return this.assertOwned(webhook, caller.projectId);
+    }
+    if (!webhook) throw new NotFoundException('Inbound webhook not found');
+    return webhook;
+  }
+
+  private actorId(caller: WebhookCaller): string | null {
+    return caller.kind === 'admin' ? caller.actorId : null;
+  }
+
+  private callerDetails(
+    caller: WebhookCaller,
+  ): { projectId: string } | undefined {
+    return caller.kind === 'project'
+      ? { projectId: caller.projectId }
+      : undefined;
   }
 
   async getAllowedRoles(id: string) {
@@ -377,10 +414,9 @@ export class InboundWebhooksService {
     }
 
     await this.assertRolesGrantable(
-      webhook.projectId,
+      { kind: 'existing', projectId: webhook.projectId },
       roleIds,
       new Set(await this.getDefaultReaderRoleIds()),
-      false,
     );
 
     const previous = await this.repository.findAllowedRoleIds(id);
@@ -400,12 +436,8 @@ export class InboundWebhooksService {
     return roleIds;
   }
 
-  async rotateSecret(
-    id: string,
-    actor: string | null,
-    via?: { projectId: string },
-  ): Promise<string> {
-    await this.findById(id);
+  async rotateSecret(id: string, caller: WebhookCaller): Promise<string> {
+    await this.findForCaller(id, caller);
     const signingSecret = generateSigningSecret();
     await this.repository.updateSecret(
       id,
@@ -414,8 +446,8 @@ export class InboundWebhooksService {
     await this.audit({
       action: 'secret.rotated',
       entityId: id,
-      actorId: actor,
-      details: via,
+      actorId: this.actorId(caller),
+      details: this.callerDetails(caller),
     });
     return signingSecret;
   }
@@ -496,10 +528,9 @@ export class InboundWebhooksService {
    * project can access. Every other role is checked against the project.
    */
   private async assertRolesGrantable(
-    projectId: string,
+    target: WebhookProjectTarget,
     roleIds: string[],
     exempt: Set<string> = new Set(),
-    skipServerAccessCheck = false,
   ): Promise<void> {
     const unique = Array.from(new Set(roleIds));
     const found = await this.repository.findExistingRoles(unique);
@@ -510,11 +541,11 @@ export class InboundWebhooksService {
       throw new BadRequestException(`Unknown role IDs: ${unknown.join(', ')}`);
     }
 
-    if (skipServerAccessCheck) return;
-
-    const projectServerIds = new Set(
-      await this.repository.findProjectServerIds(projectId),
-    );
+    const serverIds =
+      target.kind === 'existing'
+        ? await this.repository.findProjectServerIds(target.projectId)
+        : target.serverIds;
+    const projectServerIds = new Set(serverIds);
     const foreign = found.filter(
       (r) => !projectServerIds.has(r.serverId) && !exempt.has(r.id),
     );
@@ -598,11 +629,7 @@ export class InboundWebhooksService {
     projectId: string,
     f: { limit: number; cursor?: string; dateFrom?: Date; dateTo?: Date },
   ) {
-    // 404 for another project's webhook, as ingest does
-    const webhook = await this.repository.findById(webhookId);
-    if (!webhook || webhook.projectId !== projectId) {
-      throw new NotFoundException('Inbound webhook not found');
-    }
+    await this.findForCaller(webhookId, { kind: 'project', projectId });
     const cursor = f.cursor ? decodeCursor(f.cursor) : undefined;
     const found = await this.repository.listSubmissionsAfter(webhookId, {
       ...f,
@@ -640,10 +667,7 @@ export class InboundWebhooksService {
     submissionId: string,
     projectId: string,
   ) {
-    const webhook = await this.repository.findById(webhookId);
-    if (!webhook || webhook.projectId !== projectId) {
-      throw new NotFoundException('Inbound webhook not found');
-    }
+    await this.findForCaller(webhookId, { kind: 'project', projectId });
     const row = await this.repository.findSubmission(webhookId, submissionId);
     if (!row) throw new NotFoundException('Submission not found');
 
@@ -737,12 +761,10 @@ export class InboundWebhooksService {
     ctx: IngestContext,
     run: (webhook: InboundWebhookRow) => Promise<T>,
   ): Promise<T> {
-    const webhook = await this.repository.findByIdWithSecret(webhookId);
-
-    // 404 — never confirm that a webhook belonging to another project exists
-    if (!webhook || webhook.projectId !== ctx.projectId) {
-      throw new NotFoundException('Inbound webhook not found');
-    }
+    const webhook = this.assertOwned(
+      await this.repository.findByIdWithSecret(webhookId),
+      ctx.projectId,
+    );
     if (!webhook.isActive) {
       throw new GoneException('This webhook is no longer active');
     }
@@ -1295,21 +1317,15 @@ export class InboundWebhooksService {
    * is skipped. Either way at least one role must remain.
    */
   private async resolveReaderRoles(
-    projectId: string,
+    target: WebhookProjectTarget,
     requested: string[] | undefined,
-    skipServerAccessCheck = false,
   ): Promise<string[]> {
     const defaults = await this.getDefaultReaderRoleIds();
 
     if (requested !== undefined) {
       const roleIds = [...new Set(requested)];
       if (roleIds.length === 0) throw this.noReaders();
-      await this.assertRolesGrantable(
-        projectId,
-        roleIds,
-        new Set(defaults),
-        skipServerAccessCheck,
-      );
+      await this.assertRolesGrantable(target, roleIds, new Set(defaults));
       return roleIds;
     }
 
@@ -1340,9 +1356,16 @@ export class InboundWebhooksService {
     return key;
   }
 
-  private assertValidSchema(raw: unknown): FormSchema {
+  private assertValidSchema(raw: unknown, caller: WebhookCaller): FormSchema {
     const result = validateSchema(raw);
     if (!result.ok) {
+      if (caller.kind === 'project') {
+        throw new UnprocessableEntityException({
+          statusCode: 422,
+          error: 'InvalidSchema',
+          errors: result.errors,
+        });
+      }
       throw new BadRequestException({
         statusCode: 400,
         error: 'InvalidSchema',

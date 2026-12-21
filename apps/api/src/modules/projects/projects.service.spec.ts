@@ -159,7 +159,11 @@ describe('ProjectsService', () => {
       });
 
       expect(mockRepo.runInTransaction).toHaveBeenCalled();
-      expect(mockInboundWebhooksService.prepare).toHaveBeenCalled();
+      expect(mockInboundWebhooksService.prepare).toHaveBeenCalledWith(
+        { name: 'Recruitment', slug: 'recruitment', schema: {} },
+        { kind: 'admin', actorId: 'system:project-creation' },
+        { kind: 'new', serverIds: ['guild-1'] },
+      );
       expect(mockInboundWebhooksService.persist).toHaveBeenCalledWith(
         project.id,
         expect.any(Object),

@@ -131,7 +131,10 @@ export class InboundWebhookProjectController {
     @Req() req: Request & { project?: { id: string } },
   ): Promise<ProjectInboundWebhookSummaryDto> {
     return toSummary(
-      await this.service.updateForProject(req.project!.id, id, dto),
+      await this.service.update(id, dto, {
+        kind: 'project',
+        projectId: req.project!.id,
+      }),
     );
   }
 
@@ -161,10 +164,10 @@ export class InboundWebhookProjectController {
     @Query() _query: ProjectCreateQueryDto,
     @Req() req: Request & { project?: { id: string } },
   ): Promise<ProjectRotatedSecretDto> {
-    const secret = await this.service.rotateSecretForProject(
-      req.project!.id,
-      id,
-    );
+    const secret = await this.service.rotateSecret(id, {
+      kind: 'project',
+      projectId: req.project!.id,
+    });
     return { secret };
   }
 
@@ -195,7 +198,10 @@ export class InboundWebhookProjectController {
     @Query() _query: ProjectCreateQueryDto,
     @Req() req: Request & { project?: { id: string } },
   ): Promise<CreatedProjectInboundWebhookDto> {
-    return this.service.createForProject(req.project!.id, dto);
+    return this.service.create(dto, {
+      kind: 'project',
+      projectId: req.project!.id,
+    });
   }
 
   @Get(':id/submissions')
