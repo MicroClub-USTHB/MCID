@@ -1,7 +1,9 @@
 import { Test } from '@nestjs/testing';
+import { Reflector } from '@nestjs/core';
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { ServerActiveGuard } from './server.guard';
 import { DRIZZLE } from '../../database/database.module';
+import { HIDE_INACCESSIBLE_SERVER_KEY } from '../../common/decorators/hide-inaccessible-server.decorator';
 
 function buildDb(finalValue: unknown = []) {
   function makeChain(): any {
@@ -23,6 +25,7 @@ function buildContext(
     query?: Record<string, string>;
     body?: Record<string, string>;
     headers?: Record<string, string>;
+    handler?: Record<string, unknown>;
   } = {},
 ): ExecutionContext {
   const req = {
@@ -32,14 +35,30 @@ function buildContext(
     body: overrides.body ?? {},
     headers: overrides.headers ?? {},
   };
+  const handler = overrides.handler ?? (() => undefined);
+  class DummyController {}
   return {
     switchToHttp: () => ({ getRequest: () => req }),
+    getHandler: () => handler,
+    getClass: () => DummyController,
   } as unknown as ExecutionContext;
 }
 
-async function buildGuard(db: any): Promise<ServerActiveGuard> {
+async function buildGuard(
+  db: any,
+  reflector?: Pick<Reflector, 'getAllAndOverride'>,
+): Promise<ServerActiveGuard> {
   const mod = await Test.createTestingModule({
-    providers: [ServerActiveGuard, { provide: DRIZZLE, useValue: db }],
+    providers: [
+      ServerActiveGuard,
+      { provide: DRIZZLE, useValue: db },
+      {
+        provide: Reflector,
+        useValue: reflector ?? {
+          getAllAndOverride: jest.fn().mockReturnValue(false),
+        },
+      },
+    ],
   }).compile();
   return mod.get(ServerActiveGuard);
 }
@@ -94,6 +113,25 @@ describe('ServerActiveGuard', () => {
         expect(db.select).toHaveBeenCalledTimes(1);
       },
     );
+
+    it('defers @HideInaccessibleServer() routes so they can return 404', async () => {
+      const db = buildDb([]);
+      const reflector = {
+        getAllAndOverride: jest
+          .fn()
+          .mockImplementation((key: string) =>
+            key === HIDE_INACCESSIBLE_SERVER_KEY ? true : undefined,
+          ),
+      };
+      const guard = await buildGuard(db, reflector);
+      const ctx = buildContext({
+        url: '/api/servers/888888888888888888/categories',
+        params: { serverId: '888888888888888888' },
+        headers: { 'x-api-key': 'mcid_proj_key' },
+      });
+      expect(await guard.canActivate(ctx)).toBe(true);
+      expect(db.select).not.toHaveBeenCalled();
+    });
   });
 
   describe('no serverId present', () => {
