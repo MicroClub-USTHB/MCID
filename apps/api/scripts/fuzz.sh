@@ -62,19 +62,23 @@ fi
 
 mkdir -p "$REPORT_DIR"
 
-# ─── 1. Start database + API ─────────────────────────────────────────────────
+# ─── 1. Start database + push DB schema ─────────────────────────────────────
+# The schema goes in before the API starts: the image has no migrations
+# folder, so the API does not migrate on boot and crashes on an empty database.
 echo ""
-echo "==> [1/4] Starting database and API..."
-# Stop the dev stack first to avoid port 3000 conflict.
-docker compose -f docker-compose.yml down 2>/dev/null || true
-docker compose -f "$COMPOSE_FILE" up -d --build --remove-orphans database api
-
-# ─── 2. Push DB schema (runs inside fuzznet, no host port needed) ───────────
-echo ""
-echo "==> [2/4] Pushing database schema..."
+echo "==> [1/4] Starting database and pushing schema..."
+docker compose -f "$COMPOSE_FILE" up -d --remove-orphans database
 docker compose -f "$COMPOSE_FILE" build migrate
 docker compose -f "$COMPOSE_FILE" --profile fuzz run --rm migrate
 echo "    Schema ready."
+
+# ─── 2. Start API ────────────────────────────────────────────────────────────
+echo ""
+echo "==> [2/4] Starting API..."
+# Stop only the dev API, which also binds port 3000. The dev database and
+# Redis keep running.
+docker compose -f docker-compose.yml stop api 2>/dev/null || true
+docker compose -f "$COMPOSE_FILE" up -d --build api
 
 # ─── 3. Wait for API healthcheck ─────────────────────────────────────────────
 echo ""
