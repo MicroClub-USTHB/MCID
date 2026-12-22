@@ -53,6 +53,17 @@ const EXPECTED: Record<string, string> = {
   'PATCH /admin/projects/:id': 'projects:write',
   'DELETE /admin/projects/:id': 'projects:manage',
   'PATCH /admin/projects/:id/redirect-uri': 'projects:write',
+  'GET /admin/projects/:projectId/clients': 'projects:read',
+  'POST /admin/projects/:projectId/clients': 'projects:write',
+  'PATCH /admin/projects/:projectId/clients/:clientId': 'projects:write',
+  'POST /admin/projects/:projectId/clients/:clientId/deactivate':
+    'projects:write',
+  'POST /admin/projects/:projectId/clients/:clientId/rotate-secret':
+    'project_keys:write',
+  'POST /admin/projects/:projectId/clients/:clientId/redirect-uris':
+    'projects:write',
+  'POST /admin/projects/:projectId/clients/:clientId/redirect-uris/remove':
+    'projects:write',
   'PUT /admin/projects/:projectId/servers/:serverId': 'projects:write',
   'DELETE /admin/projects/:projectId/servers/:serverId': 'projects:manage',
   'GET /admin/projects/:projectId/servers': 'projects:read',

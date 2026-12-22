@@ -13,10 +13,17 @@ import {
   closeTestDb,
   getTestDb,
   seedAdminContext,
+  seedTestProject,
   TestDb,
 } from './helpers/db';
 import { disableNock, enableNock } from './helpers/discord-mock';
-import { servers } from '../src/database/entities';
+import {
+  auditLogs,
+  clientRedirectUris,
+  clients,
+  servers,
+} from '../src/database/entities';
+import { and, eq } from 'drizzle-orm';
 
 const DB_URL = process.env.DATABASE_URL;
 const describeIf = DB_URL ? describe : describe.skip;
@@ -45,6 +52,153 @@ describeIf('/api/admin/projects (e2e)', () => {
 
   const auth = () => `Bearer ${adminCtx.bearerToken}`;
   const BASE = '/api/admin/projects';
+
+  describe('project clients', () => {
+    it('stores redirect URIs that differ by a trailing slash as distinct rows', async () => {
+      const project = await seedTestProject(db, adminCtx.serverId, {
+        name: 'Exact Redirect URI Project',
+      });
+      const created = await request(app.getHttpServer())
+        .post(`${BASE}/${project.id}/clients`)
+        .set('Authorization', auth())
+        .send({ name: 'Exact URI client', kind: 'web' })
+        .expect(201);
+      const clientId = created.body.clientId as string;
+      const uris = ['https://a.com/cb', 'https://a.com/cb/'];
+
+      for (const uri of uris) {
+        await request(app.getHttpServer())
+          .post(`${BASE}/${project.id}/clients/${clientId}/redirect-uris`)
+          .set('Authorization', auth())
+          .send({ uri })
+          .expect(200);
+      }
+
+      const stored = await db
+        .select({ uri: clientRedirectUris.uri })
+        .from(clientRedirectUris)
+        .where(eq(clientRedirectUris.clientId, clientId));
+      expect(stored.map((row) => row.uri)).toHaveLength(2);
+      expect(stored.map((row) => row.uri)).toEqual(
+        expect.arrayContaining(uris),
+      );
+    });
+
+    it('manages a client, reveals secrets once, enforces exact redirect records, and audits mutations', async () => {
+      const project = await seedTestProject(db, adminCtx.serverId, {
+        name: 'Client Admin Project',
+      });
+      const created = await request(app.getHttpServer())
+        .post(`${BASE}/${project.id}/clients`)
+        .set('Authorization', auth())
+        .send({ name: 'Events web', kind: 'web' })
+        .expect(201);
+      expect(created.body.clientId).toMatch(/^mc_cl_/);
+      expect(created.body.authMethod).toBe('client_secret_basic');
+      expect(created.body.clientSecret).toMatch(
+        /^mc_cs_[a-f0-9]{8}\.[a-f0-9]{64}$/,
+      );
+      expect(created.body.secretHash).toBeUndefined();
+      const clientId = created.body.clientId as string;
+
+      await request(app.getHttpServer())
+        .get(`${BASE}/${project.id}/clients`)
+        .set('Authorization', auth())
+        .expect(200)
+        .expect((res) => {
+          expect(res.body).toHaveLength(1);
+          expect(res.body[0].clientSecret).toBeUndefined();
+          expect(res.body[0].secretHash).toBeUndefined();
+        });
+
+      await request(app.getHttpServer())
+        .post(`${BASE}/${project.id}/clients/${clientId}/redirect-uris`)
+        .set('Authorization', auth())
+        .send({ uri: 'https://events.example/callback' })
+        .expect(200);
+      await request(app.getHttpServer())
+        .post(`${BASE}/${project.id}/clients/${clientId}/redirect-uris`)
+        .set('Authorization', auth())
+        .send({ uri: 'http://events.example/callback' })
+        .expect(400);
+
+      await request(app.getHttpServer())
+        .patch(`${BASE}/${project.id}/clients/${clientId}`)
+        .set('Authorization', auth())
+        .send({ name: 'Events production web' })
+        .expect(200)
+        .expect((res) => expect(res.body.name).toBe('Events production web'));
+
+      const rotated = await request(app.getHttpServer())
+        .post(`${BASE}/${project.id}/clients/${clientId}/rotate-secret`)
+        .set('Authorization', auth())
+        .expect(200);
+      expect(rotated.body.clientSecret).toMatch(
+        /^mc_cs_[a-f0-9]{8}\.[a-f0-9]{64}$/,
+      );
+      expect(rotated.body.clientSecret).not.toBe(created.body.clientSecret);
+
+      await request(app.getHttpServer())
+        .post(`${BASE}/${project.id}/clients/${clientId}/redirect-uris/remove`)
+        .set('Authorization', auth())
+        .send({ uri: 'https://events.example/callback' })
+        .expect(200);
+      await request(app.getHttpServer())
+        .post(`${BASE}/${project.id}/clients/${clientId}/deactivate`)
+        .set('Authorization', auth())
+        .expect(200)
+        .expect((res) => expect(res.body.isActive).toBe(false));
+
+      const stored = await db
+        .select()
+        .from(clients)
+        .where(eq(clients.clientId, clientId));
+      expect(stored[0].secretHash).not.toContain(rotated.body.clientSecret);
+      let actions: { action: string }[] = [];
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        actions = await db
+          .select({ action: auditLogs.action })
+          .from(auditLogs)
+          .where(
+            and(
+              eq(auditLogs.entityType, 'client'),
+              eq(auditLogs.actorId, adminCtx.memberId),
+            ),
+          );
+        if (actions.length >= 6) break;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(actions.map((row) => row.action)).toEqual(
+        expect.arrayContaining([
+          'client_created',
+          'client_updated',
+          'client_deactivated',
+          'client_secret_rotated',
+          'client_redirect_uri_added',
+          'client_redirect_uri_removed',
+        ]),
+      );
+    });
+
+    it('rejects client access through another project', async () => {
+      const projectA = await seedTestProject(db, adminCtx.serverId, {
+        name: 'Client owner A',
+      });
+      const projectB = await seedTestProject(db, adminCtx.serverId, {
+        name: 'Client owner B',
+      });
+      const created = await request(app.getHttpServer())
+        .post(`${BASE}/${projectA.id}/clients`)
+        .set('Authorization', auth())
+        .send({ name: 'Private client', kind: 'spa' })
+        .expect(201);
+      await request(app.getHttpServer())
+        .patch(`${BASE}/${projectB.id}/clients/${created.body.clientId}`)
+        .set('Authorization', auth())
+        .send({ name: 'Wrong project' })
+        .expect(404);
+    });
+  });
 
   // ─── Guard ────────────────────────────────────────────────────
 
