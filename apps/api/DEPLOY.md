@@ -134,7 +134,21 @@ stacks created before the rename have a Postgres role and database named
    trusts connections over the container's local socket):
 
    ```bash
-   DB=$(docker ps --filter name=database --format '{{.Names}}' | head -n1)
+   docker ps --filter 'label=com.docker.compose.service=database' \
+     --format 'table {{.Names}}\t{{.Label "com.docker.compose.project"}}'
+   read -r -p "Enter the verified com.docker.compose.project label for this stack: " COMPOSE_PROJECT
+   if [ -z "$COMPOSE_PROJECT" ]; then
+     echo "Compose project label is required." >&2
+     exit 1
+   fi
+   mapfile -t DB_CONTAINERS < <(docker ps \
+     --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
+     --filter 'label=com.docker.compose.service=database' --format '{{.Names}}')
+   if [ "${#DB_CONTAINERS[@]}" -ne 1 ]; then
+     echo "Expected exactly one database container for Compose project '$COMPOSE_PROJECT'; found ${#DB_CONTAINERS[@]}" >&2
+     exit 1
+   fi
+   DB=${DB_CONTAINERS[0]}
    docker exec "$DB" psql -U mcid -d postgres -c "CREATE ROLE rename_admin SUPERUSER LOGIN;"
    docker exec "$DB" psql -U rename_admin -d postgres \
      -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'mcid';" \
@@ -167,9 +181,59 @@ What else changes for running clients:
   old cookie sign in with Discord once more. Remove
   `LEGACY_SSO_COOKIE_DOMAIN` after `SSO_TTL_SEC` has elapsed (30 days by
   default).
-- Clearing a cookie does not revoke tokens someone already copied. If
-  exposure is suspected, an operator can manually remove affected rows from
-  `sso_sessions`.
+- Clearing a cookie in the browser does not revoke a token someone already
+  copied. If `SSO_COOKIE_DOMAIN` was set in production, also delete the old
+  `sso_sessions` rows, see below.
+
+### Delete the old SSO sessions after the deploy
+
+Do this once, when `SSO_COOKIE_DOMAIN` was set in production. Before this
+release the cookie was sent to every project host, so a copy of it keeps working
+against `sso_sessions` until it expires. Members sign in with Discord once more
+anyway, so removing the rows costs nothing.
+
+1. Back up the database (see "Postgres backups" below).
+2. Deploy the release with `LEGACY_SSO_COOKIE_DOMAIN` set and `SSO_COOKIE_DOMAIN`
+   removed, then check `/api/health` returns `200`.
+3. Delete the rows:
+
+   ```bash
+   docker ps --filter 'label=com.docker.compose.service=database' \
+     --format 'table {{.Names}}\t{{.Label "com.docker.compose.project"}}'
+   read -r -p "Enter the verified com.docker.compose.project label for this stack: " COMPOSE_PROJECT
+   if [ -z "$COMPOSE_PROJECT" ]; then
+     echo "Compose project label is required." >&2
+     exit 1
+   fi
+   mapfile -t DB_CONTAINERS < <(docker ps \
+     --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
+     --filter 'label=com.docker.compose.service=database' --format '{{.Names}}')
+   if [ "${#DB_CONTAINERS[@]}" -ne 1 ]; then
+     echo "Expected exactly one database container for Compose project '$COMPOSE_PROJECT'; found ${#DB_CONTAINERS[@]}" >&2
+     exit 1
+   fi
+   DB=${DB_CONTAINERS[0]}
+   if ! docker exec "$DB" psql -U mcid -d mcid \
+     -c "SELECT current_database(), current_user, inet_server_addr(), inet_server_port();" \
+     -c "SELECT count(*) AS sso_sessions_before_delete FROM sso_sessions;"; then
+     echo "Database identity or session count check failed; no sessions were deleted." >&2
+     exit 1
+   fi
+   read -r -p "Verify the container, database identity, and session count above. Type DELETE to continue: " CONFIRM
+   if [ "$CONFIRM" != "DELETE" ]; then
+     echo "Aborted; no sessions were deleted."
+     exit 1
+   fi
+   docker exec "$DB" psql -U mcid -d mcid -c "DELETE FROM sso_sessions;"
+   ```
+
+   Check that `$DB` names this stack's database container and verify the
+   database identity and session count before confirming the delete. Anyone
+   who signed in within the last minutes simply signs in again.
+
+Do not turn this into a migration. The stack re-applies every migration on each
+boot (see "Migrations must be idempotent"), which would sign every member out at
+every restart.
 
 ## 6. Postgres backups
 
