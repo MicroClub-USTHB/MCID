@@ -4,6 +4,12 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { projectKeys } from '@/features/projects/api/keys';
 import {
   createProject,
+  createClient,
+  updateClient,
+  deactivateClient,
+  rotateClientSecret,
+  addClientRedirectUri,
+  removeClientRedirectUri,
   deactivateProject,
   deleteProject,
   reactivateProject,
@@ -17,6 +23,8 @@ import type {
   CreateProjectPayload,
   SetServerAccessPayload,
   UpdateProjectPayload,
+  CreateClientPayload,
+  UpdateClientPayload,
 } from '@/features/projects/types';
 
 export function useCreateProjectMutation() {
@@ -103,6 +111,57 @@ export function useUpdateRedirectUriMutation() {
     // Returned so the mutation stays pending until the refetch lands: the next add builds on the stored list.
     onSuccess: (_response, { id }) =>
       queryClient.invalidateQueries({ queryKey: projectKeys.detail(id) }),
+  });
+}
+
+export function useCreateClientMutation(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateClientPayload) => createClient(projectId, payload),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: projectKeys.clients(projectId) }),
+  });
+}
+
+export function useUpdateClientMutation(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ clientId, payload }: { clientId: string; payload: UpdateClientPayload }) =>
+      updateClient(projectId, clientId, payload),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: projectKeys.clients(projectId) }),
+  });
+}
+
+export function useDeactivateClientMutation(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (clientId: string) => deactivateClient(projectId, clientId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: projectKeys.clients(projectId) }),
+  });
+}
+
+export function useRotateClientSecretMutation(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (clientId: string) => rotateClientSecret(projectId, clientId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: projectKeys.clients(projectId) }),
+  });
+}
+
+export function useAddClientRedirectUriMutation(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ clientId, uri }: { clientId: string; uri: string }) =>
+      addClientRedirectUri(projectId, clientId, uri),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: projectKeys.clients(projectId) }),
+  });
+}
+
+export function useRemoveClientRedirectUriMutation(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ clientId, uri }: { clientId: string; uri: string }) =>
+      removeClientRedirectUri(projectId, clientId, uri),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: projectKeys.clients(projectId) }),
   });
 }
 
