@@ -132,7 +132,7 @@ MCID is configured through environment variables loaded from `.env`.
 | --- | --- | --- |
 | `APP_PORT` / `PORT` | `3000` | HTTP port |
 | `API_PREFIX` | `api` | Global API prefix |
-| `BASE_URL` | `http://localhost:3000` | Public base URL used in redirects and docs |
+| `BASE_URL` | `http://localhost:3000` | Public base URL used in redirects, docs and as the token issuer (`<BASE_URL>/api`). Required in production, where it must be https and not localhost. No query, fragment, user or password |
 | `REDIS_HOST` | `localhost` | Redis host |
 | `REDIS_PORT` | `6379` | Redis port |
 | `REDIS_PASSWORD` | none | Redis password |
