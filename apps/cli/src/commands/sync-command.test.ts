@@ -146,6 +146,24 @@ describe('sync run', () => {
     expect(result.stdout).not.toMatch(/members \(/);
   });
 
+  it('emits only the raw status JSON payload under --wait --json', async () => {
+    const payload = {
+      serverId: MAIN_SERVER_ID,
+      status: 'success',
+      membersSynced: 42,
+      rolesSynced: 3,
+    };
+    const result = await runCli(['sync', 'run', '--wait', '--json'], {
+      routes: baseRoutes({
+        'POST /admin/sync/full': () => json({ syncLogId: '4242' }),
+        'GET /admin/sync/status': () => json(payload),
+      }),
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual(payload);
+  });
+
   it('exits non-zero when the sync itself fails under --wait', async () => {
     const result = await runCli(['sync', 'run', '--wait'], {
       routes: baseRoutes({
@@ -174,6 +192,19 @@ describe('sync run', () => {
 });
 
 describe('sync logs output formats', () => {
+  const syncLogsRoute = (total: number) => (url: URL) => {
+    const offset = Number(url.searchParams.get('offset') ?? 0);
+    const limit = Number(url.searchParams.get('limit') ?? 30);
+    const count = Math.max(0, Math.min(limit, total - offset));
+    return json({
+      logs: Array.from({ length: count }, (_, i) => ({
+        id: String(offset + i + 1),
+        status: 'success',
+      })),
+      total,
+    });
+  };
+
   it('outputs the selected page as CSV', async () => {
     const result = await runCli(['sync', 'logs', '--limit', '1', '-o', 'csv'], {
       routes: baseRoutes({
@@ -183,5 +214,34 @@ describe('sync logs output formats', () => {
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain('id,status');
     expect(result.stdout).toContain('1,success');
+  });
+
+  it('pages sync logs with offset and collects every chunk under --all', async () => {
+    const paged = await runCli(['sync', 'logs', '--limit', '50', '--page', '2', '--json'], {
+      routes: baseRoutes({ 'GET /admin/sync/logs': syncLogsRoute(150) }),
+    });
+    expect(paged.exitCode).toBe(0);
+    const pageReq = paged.requests.find((r) => r.path === '/admin/sync/logs');
+    expect(pageReq?.query).toMatchObject({ limit: '50', offset: '50' });
+    const pageRows = JSON.parse(paged.stdout) as { id: string }[];
+    expect(pageRows).toHaveLength(50);
+    expect(pageRows[0]?.id).toBe('51');
+    expect(paged.stderr).toContain('--page 3');
+
+    const all = await runCli(['sync', 'logs', '--all', '--json'], {
+      routes: baseRoutes({ 'GET /admin/sync/logs': syncLogsRoute(150) }),
+    });
+    expect(all.exitCode).toBe(0);
+    const reqs = all.requests.filter((r) => r.path === '/admin/sync/logs');
+    expect(reqs.map((r) => r.query['offset'])).toEqual(['0', '100']);
+    expect(JSON.parse(all.stdout)).toHaveLength(150);
+  });
+
+  it('rejects invalid paging before resolving the server', async () => {
+    const result = await runCli(['sync', 'logs', '--limit', '0'], {
+      routes: baseRoutes(),
+    });
+    expect(result.exitCode).toBe(64);
+    expect(result.requests).toHaveLength(0);
   });
 });

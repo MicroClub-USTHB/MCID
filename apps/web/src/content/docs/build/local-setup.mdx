@@ -46,11 +46,15 @@ Then edit `apps/api/.env`. Fill in these now, and the Discord ones in [Create th
 # Two different keys, 64 hex characters each
 openssl rand -hex 32   # use for WEBHOOK_ENCRYPTION_KEY
 openssl rand -hex 32   # use for INBOUND_WEBHOOK_ENCRYPTION_KEY
+# 32 random bytes in base64
+openssl rand -base64 32   # use for SIGNING_MASTER_KEY
 ```
 
 <Callout type="warning">
-  Set both keys even in development. They are empty in `.env.example`, and creating an inbound webhook with an empty `INBOUND_WEBHOOK_ENCRYPTION_KEY` fails with a 500 `ENCRYPTION_KEY_MISSING`. Both must be exactly 64 hex characters or the API refuses the value.
+  Set the two hex keys even in development. They are empty in `.env.example`, and creating an inbound webhook with an empty `INBOUND_WEBHOOK_ENCRYPTION_KEY` fails with a 500 `ENCRYPTION_KEY_MISSING`. Both must be exactly 64 hex characters or the API refuses the value.
 </Callout>
+
+`SIGNING_MASTER_KEY` can stay empty in development: MCID then creates no signing key and the JWKS stays empty. Set it to work on anything that signs tokens.
 
 `apps/web/.env` already has the right values for a local run: `NEXT_PUBLIC_API_URL=http://localhost:3000/api` and `NEXT_PUBLIC_APP_URL=http://localhost:3002`.
 
@@ -234,9 +238,10 @@ The API reads `apps/api/.env`. Four of the values below (`PERMISSION_CACHE_TTL_M
 | `OAUTH_STATE_TTL_SEC` | no | `600` | How long the OAuth state is valid, in seconds. |
 | `CALLBACK_CODE_TTL_SEC` | no | `120` | How long the one-time code returned to a project is valid, in seconds. |
 | `SESSION_TTL_SEC` | no | `2592000` | The lifetime of a session, 30 days, in seconds. |
-| `SSO_COOKIE_NAME` | no | `mcid_sso` | The name of the single sign-on cookie. |
-| `SSO_COOKIE_DOMAIN` | no | none | The cookie's domain, such as `.microclub.example`, so subdomains share the login. |
 | `SSO_TTL_SEC` | no | `2592000` | The lifetime of the single sign-on session, in seconds. |
+| `LEGACY_SSO_COOKIE_DOMAIN` | no | none | Production only. The old cookie domain, as a hostname with an optional leading dot. MCID uses it only to clear the old `mcid_sso` cookie. Set it to the old `SSO_COOKIE_DOMAIN` value and remove `SSO_COOKIE_DOMAIN` in the same release. Remove it after `SSO_TTL_SEC` has elapsed, 30 days by default. |
+
+The SSO cookie is host-only on the MCID API host. It is named `mcid_sso` in development and `__Host-mcid_sso` in production. Production rejects a non-empty `SSO_COOKIE_DOMAIN` because a Domain cookie sends the member's sign-in to every subdomain. During migration, a browser with only the old cookie signs in with Discord once more. Clearing the cookie does not revoke tokens that someone already copied. MCID does not automatically revoke existing SSO sessions; an operator can manually remove affected rows from the `sso_sessions` table if an exposure is suspected. `SSO_COOKIE_NAME` is no longer read and is ignored if still set; the cookie name is fixed by `NODE_ENV`: `mcid_sso` in development and `__Host-mcid_sso` in production.
 
 ### Caches and limits
 
@@ -269,6 +274,15 @@ The API reads `apps/api/.env`. Four of the values below (`PERMISSION_CACHE_TTL_M
 | `S3_ACCESS_KEY` | for file uploads | empty | The access key for the bucket. |
 | `S3_SECRET_KEY` | for file uploads | empty | The secret key for the bucket. |
 | `S3_REGION` | no | `us-east-1` | The bucket's region. |
+
+### Token signing keys
+
+| Variable | Required | Default | What it does |
+| --- | --- | --- | --- |
+| `SIGNING_MASTER_KEY` | production | empty | 32 random bytes in base64 (`openssl rand -base64 32`). Seals the private halves of the keys MCID signs tokens with. Without it, outside production, no key is created. See [Deployment and operations](/docs/build/operations#token-signing-keys). |
+| `SIGNING_KEY_ROTATE_DAYS` | no | `7` | How many days each key signs before the next one takes over, from 2 to 90. |
+| `SIGNING_KEY_PUBLISH_AHEAD_HOURS` | no | `24` | How many hours a new key is in the JWKS before it signs, from 1 to 24. |
+| `SIGNING_KEY_KEEP_AFTER_HOURS` | no | `24` | How many hours a key stays in the JWKS after it stops signing, from 1 to 168. Keep it longer than any token lives. |
 
 ### Production deployment only
 

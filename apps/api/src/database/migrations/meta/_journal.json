@@ -120,6 +120,13 @@
       "when": 1795476711851,
       "tag": "0016_member_identities",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797150072995,
+      "tag": "0017_signing_keys",
+      "breakpoints": true
     }
   ]
 }
