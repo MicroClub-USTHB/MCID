@@ -852,7 +852,10 @@ export class AuthController {
   async listSessions(
     @Req() req: RequestWithSession,
   ): Promise<SessionListResponseDto> {
-    return this.sessionLifecycleService.listActiveSessions(req.memberId);
+    return this.sessionLifecycleService.listActiveSessions(
+      req.memberId,
+      req.sessionProjectId,
+    );
   }
 
   @Delete('sessions/:sessionId')
@@ -882,7 +885,11 @@ export class AuthController {
     @Param('sessionId') sessionId: string,
     @Req() req: RequestWithSession,
   ): Promise<void> {
-    await this.sessionLifecycleService.revokeSession(req.memberId, sessionId);
+    await this.sessionLifecycleService.revokeSession(
+      req.memberId,
+      sessionId,
+      req.sessionProjectId,
+    );
   }
 
   // ─── System Admin Login (Discord OAuth2 only) ──────────────

@@ -58,10 +58,14 @@ describe('SessionGuard', () => {
     ).rejects.toThrow(UnauthorizedException);
   });
 
-  it('returns true and attaches memberId + sessionToken for a valid session', async () => {
+  it('returns true and attaches memberId, sessionToken and sessionProjectId for a valid session', async () => {
     const guard = await buildGuard(
       buildMockDb([
-        { memberId: 'm1', expiresAt: new Date(Date.now() + 60_000) },
+        {
+          memberId: 'm1',
+          projectId: 'p1',
+          expiresAt: new Date(Date.now() + 60_000),
+        },
       ]),
     );
     const request: Record<string, unknown> = {
@@ -75,12 +79,19 @@ describe('SessionGuard', () => {
     expect((request as unknown as RequestWithSession).sessionToken).toBe(
       'good-token',
     );
+    expect((request as unknown as RequestWithSession).sessionProjectId).toBe(
+      'p1',
+    );
   });
 
-  it('accepts the admin_session cookie as a token source', async () => {
+  it('sets sessionProjectId to null for an admin session', async () => {
     const guard = await buildGuard(
       buildMockDb([
-        { memberId: 'm2', expiresAt: new Date(Date.now() + 60_000) },
+        {
+          memberId: 'm2',
+          projectId: null,
+          expiresAt: new Date(Date.now() + 60_000),
+        },
       ]),
     );
     const request: Record<string, unknown> = {
@@ -92,5 +103,8 @@ describe('SessionGuard', () => {
 
     expect(result).toBe(true);
     expect((request as unknown as RequestWithSession).memberId).toBe('m2');
+    expect(
+      (request as unknown as RequestWithSession).sessionProjectId,
+    ).toBeNull();
   });
 });
