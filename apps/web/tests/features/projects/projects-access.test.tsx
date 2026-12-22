@@ -39,6 +39,7 @@ function wrapper({ children }: { children: ReactNode }) {
 beforeEach(() => {
   server.use(
     http.get(`${API}/admin/projects/proj_1`, () => HttpResponse.json(project)),
+    http.get(`${API}/admin/projects/proj_1/clients`, () => HttpResponse.json([])),
     http.get(`${API}/admin/projects`, () => HttpResponse.json([project])),
     http.get(`${API}/admin/projects/proj_1/api-key`, () =>
       HttpResponse.json({
