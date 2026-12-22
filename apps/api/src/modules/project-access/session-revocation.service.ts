@@ -25,21 +25,34 @@ export class SessionRevocationService {
     serverId: string,
     reason: 'left_server',
   ): Promise<number> {
-    const count = await this.db.transaction(async (tx) => {
-      const deleted = await this.repo.deleteSessionsForServer(
-        memberId,
-        serverId,
-        tx,
-      );
-      const server = await this.repo.findServer(serverId, tx);
-      if (server?.isMain) {
-        await this.repo.deleteSsoSessionsForMember(memberId, tx);
-      }
-      return deleted.length;
-    });
+    const { projectSessions, ssoSessions } = await this.db.transaction(
+      async (tx) => {
+        const deleted = await this.repo.deleteSessionsForServer(
+          memberId,
+          serverId,
+          tx,
+        );
+        const server = await this.repo.findServer(serverId, tx);
+        const deletedSso = server?.isMain
+          ? await this.repo.deleteSsoSessionsForMember(memberId, tx)
+          : [];
+        return {
+          projectSessions: deleted.length,
+          ssoSessions: deletedSso.length,
+        };
+      },
+    );
 
+    // count covers every revoked session, project and SSO, so an SSO-only
+    // revocation on the main server is still audited.
+    const count = projectSessions + ssoSessions;
     if (count > 0) {
-      this.auditRevocation(memberId, reason, { serverId, count });
+      this.auditRevocation(memberId, reason, {
+        serverId,
+        count,
+        projectSessions,
+        ssoSessions,
+      });
     }
     return count;
   }
@@ -84,7 +97,13 @@ export class SessionRevocationService {
   private auditRevocation(
     memberId: string,
     reason: RevocationReason,
-    details: { serverId: string; projectId?: string; count: number },
+    details: {
+      serverId: string;
+      projectId?: string;
+      count: number;
+      projectSessions?: number;
+      ssoSessions?: number;
+    },
   ): void {
     this.auditService.logAction({
       actionType: 'auth',

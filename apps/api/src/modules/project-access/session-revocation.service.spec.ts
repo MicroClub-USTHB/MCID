@@ -229,8 +229,53 @@ describe('SessionRevocationService', () => {
           trigger: 'discord_event',
           serverId: SERVER,
           count: 2,
+          projectSessions: 2,
+          ssoSessions: 0,
         },
       });
+    });
+
+    it('audits an SSO-only revocation on the main server', async () => {
+      mockRepo.findServer.mockResolvedValue({ isActive: true, isMain: true });
+      mockRepo.deleteSessionsForServer.mockResolvedValue([]);
+
+      await expect(
+        service.revokeForServer(MEMBER, SERVER, 'left_server'),
+      ).resolves.toBe(1);
+      expect(mockAudit.logAction).toHaveBeenCalledTimes(1);
+      expect(mockAudit.logAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'sessions_revoked',
+          details: {
+            reason: 'left_server',
+            trigger: 'discord_event',
+            serverId: SERVER,
+            count: 1,
+            projectSessions: 0,
+            ssoSessions: 1,
+          },
+        }),
+      );
+    });
+
+    it('counts project and SSO sessions together on the main server', async () => {
+      mockRepo.findServer.mockResolvedValue({ isActive: true, isMain: true });
+
+      await expect(
+        service.revokeForServer(MEMBER, SERVER, 'left_server'),
+      ).resolves.toBe(3);
+      expect(mockAudit.logAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          details: {
+            reason: 'left_server',
+            trigger: 'discord_event',
+            serverId: SERVER,
+            count: 3,
+            projectSessions: 2,
+            ssoSessions: 1,
+          },
+        }),
+      );
     });
 
     it('writes no row when revokeForServer deletes nothing', async () => {
