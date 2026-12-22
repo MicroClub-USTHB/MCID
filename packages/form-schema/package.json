@@ -19,7 +19,7 @@
     "build": "tsc -p tsconfig.build.json",
     "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "eslint .",
+    "lint": "eslint . --cache --cache-strategy content",
     "test": "vitest run",
     "test:ci": "vitest run --coverage",
     "clean": "rm -rf dist coverage *.tsbuildinfo"
