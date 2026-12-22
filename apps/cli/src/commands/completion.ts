@@ -7,7 +7,7 @@ _mcid_cli_completion() {
   local cur prev words cword
   _init_completion || return
 
-  local commands="login logout whoami doctor completion open profile config schema webhook project server sync member role access status monitor audit stats settings dev"
+  local commands="login logout whoami doctor completion open profile config schema webhook project server sync member role access status monitor audit stats settings keys dev"
   local subcommands_project="list ls get create update delete rm redirect-uri key access"
   local subcommands_server="list ls get add update enable disable delete rm channels channel"
   local subcommands_sync="run status logs changes"
@@ -16,6 +16,7 @@ _mcid_cli_completion() {
   local subcommands_access="catalog explain roles role member overrides"
   local subcommands_webhook="list ls get create update delete rm send submissions submission watch docs settings readable secret"
   local subcommands_dev="sso token check env"
+  local subcommands_keys="list ls withdraw"
 
   if [[ $cword -eq 1 ]]; then
     COMPREPLY=( $(compgen -W "$commands" -- "$cur") )
@@ -46,6 +47,9 @@ _mcid_cli_completion() {
       ;;
     dev)
       COMPREPLY=( $(compgen -W "$subcommands_dev" -- "$cur") )
+      ;;
+    keys)
+      COMPREPLY=( $(compgen -W "$subcommands_keys" -- "$cur") )
       ;;
   esac
 }
@@ -78,6 +82,7 @@ _mcid_cli() {
     'audit:Query audit logs'
     'stats:Server and member growth stats'
     'settings:View and manage MCID settings'
+    'keys:List and withdraw JWT signing keys'
     'dev:Developer testing tools for SSO and permissions'
   )
 
@@ -98,8 +103,8 @@ const FISH_COMPLETION = `
 complete -c mcid-cli -f
 complete -c mcid -f
 
-complete -c mcid-cli -n "__fish_use_subcommand" -a "login logout whoami doctor completion open project server sync member role access webhook status monitor audit stats settings dev"
-complete -c mcid -n "__fish_use_subcommand" -a "login logout whoami doctor completion open project server sync member role access webhook status monitor audit stats settings dev"
+complete -c mcid-cli -n "__fish_use_subcommand" -a "login logout whoami doctor completion open project server sync member role access webhook status monitor audit stats settings keys dev"
+complete -c mcid -n "__fish_use_subcommand" -a "login logout whoami doctor completion open project server sync member role access webhook status monitor audit stats settings keys dev"
 `;
 
 export function registerCompletionCommand(program: Command): void {
