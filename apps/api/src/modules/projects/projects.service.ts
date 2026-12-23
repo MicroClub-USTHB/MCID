@@ -5,6 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { createHash, randomBytes } from 'crypto';
 import { InboundWebhooksService } from '../inbound-webhooks/inbound-webhooks.service';
 import type {
   CreateInboundWebhookResult,
@@ -32,6 +33,8 @@ import {
 } from './projects.repository';
 import { ProjectAuthCacheService } from './project-auth-cache.service';
 import { ProjectAccessCacheService } from './project-access-cache.service';
+import { ClientKindDto } from './dto/client.dto';
+import { validateRedirectUri } from '../../common/utils/redirect-uri.util';
 
 export interface CreateProjectResult {
   /** Returned ONCE — never stored in plaintext, never returned again */
@@ -248,6 +251,218 @@ export class ProjectsService {
     if (!project)
       throw new NotFoundException(`Project with ID ${id} not found`);
     return { projectId: project.id, redirectUri: project.redirectUri };
+  }
+
+  async listClients(projectId: string) {
+    await this.findOne(projectId);
+    return this.projectsRepository.listClients(projectId);
+  }
+
+  async createClient(
+    projectId: string,
+    dto: import('./dto/client.dto').CreateClientDto,
+  ) {
+    await this.findOne(projectId);
+    (dto.postLogoutRedirectUris ?? []).forEach((uri) =>
+      this.validateUri(uri, dto.kind),
+    );
+    const clientId = `mc_cl_${randomBytes(18).toString('base64url')}`;
+    const confidential =
+      dto.kind === ClientKindDto.WEB || dto.kind === ClientKindDto.SERVICE;
+    const createdAt = new Date();
+    const secretPrefix = confidential
+      ? `mc_cs_${randomBytes(4).toString('hex')}`
+      : null;
+    const secret = confidential ? randomBytes(32).toString('hex') : null;
+    const row = await this.projectsRepository.createClient({
+      clientId,
+      projectId,
+      name: dto.name,
+      kind: dto.kind,
+      authMethod: confidential ? 'client_secret_basic' : 'none',
+      secretHash: secret
+        ? createHash('sha256').update(secret).digest('hex')
+        : null,
+      secretPrefix,
+      secretCreatedAt: confidential ? createdAt : null,
+      postLogoutRedirectUris: dto.postLogoutRedirectUris ?? [],
+      backchannelLogoutUri: dto.backchannelLogoutUri ?? null,
+    });
+    return {
+      ...this.publicClient(row, []),
+      ...(secret && secretPrefix
+        ? { clientSecret: `${secretPrefix}.${secret}` }
+        : {}),
+    };
+  }
+
+  async updateClient(
+    projectId: string,
+    clientId: string,
+    dto: import('./dto/client.dto').UpdateClientDto,
+  ) {
+    const existing = await this.requireClient(projectId, clientId);
+    const kind = dto.kind ?? existing.kind;
+    const currentUris =
+      (await this.projectsRepository.listClients(projectId)).find(
+        (c) => c.clientId === clientId,
+      )?.redirectUris ?? [];
+    (dto.postLogoutRedirectUris ?? existing.postLogoutRedirectUris).forEach(
+      (uri) => this.validateUri(uri, kind),
+    );
+    if (dto.kind !== undefined && String(dto.kind) !== existing.kind) {
+      currentUris.forEach((uri) => this.validateUri(uri, kind));
+    }
+    const confidential = kind === 'web' || kind === 'service';
+    const currentlyConfidential = existing.authMethod === 'client_secret_basic';
+    const secretPrefix =
+      confidential && !currentlyConfidential
+        ? `mc_cs_${randomBytes(4).toString('hex')}`
+        : existing.secretPrefix;
+    const secret =
+      confidential && !currentlyConfidential
+        ? randomBytes(32).toString('hex')
+        : null;
+    const row = await this.projectsRepository.updateClient(
+      projectId,
+      clientId,
+      {
+        ...(dto.name === undefined ? {} : { name: dto.name }),
+        ...(dto.kind === undefined
+          ? {}
+          : {
+              kind: dto.kind,
+              authMethod: confidential ? 'client_secret_basic' : 'none',
+            }),
+        ...(dto.kind === undefined || confidential === currentlyConfidential
+          ? {}
+          : {
+              secretHash: secret
+                ? createHash('sha256').update(secret).digest('hex')
+                : null,
+              secretPrefix: confidential ? secretPrefix : null,
+              secretCreatedAt: confidential ? new Date() : null,
+            }),
+        ...(dto.postLogoutRedirectUris === undefined
+          ? {}
+          : { postLogoutRedirectUris: dto.postLogoutRedirectUris }),
+        ...(dto.backchannelLogoutUri === undefined
+          ? {}
+          : { backchannelLogoutUri: dto.backchannelLogoutUri }),
+      },
+    );
+    if (!row)
+      throw new NotFoundException(
+        `Client ${clientId} not found for project ${projectId}`,
+      );
+    return {
+      ...this.publicClient(
+        row,
+        (await this.projectsRepository.listClients(projectId)).find(
+          (c) => c.clientId === clientId,
+        )?.redirectUris ?? [],
+      ),
+      ...(secret && secretPrefix
+        ? { clientSecret: `${secretPrefix}.${secret}` }
+        : {}),
+    };
+  }
+
+  async deactivateClient(projectId: string, clientId: string) {
+    await this.requireClient(projectId, clientId);
+    const row = await this.projectsRepository.deactivateClient(
+      projectId,
+      clientId,
+    );
+    if (!row)
+      throw new NotFoundException(
+        `Client ${clientId} not found for project ${projectId}`,
+      );
+    return this.publicClient(
+      row,
+      (await this.projectsRepository.listClients(projectId)).find(
+        (c) => c.clientId === clientId,
+      )?.redirectUris ?? [],
+    );
+  }
+
+  async rotateClientSecret(projectId: string, clientId: string) {
+    const existing = await this.requireClient(projectId, clientId);
+    if (existing.authMethod !== 'client_secret_basic') {
+      throw new BadRequestException(
+        'Clients using auth_method none do not have a secret',
+      );
+    }
+    const secretPrefix = `mc_cs_${randomBytes(4).toString('hex')}`;
+    const secret = randomBytes(32).toString('hex');
+    const secretCreatedAt = new Date();
+    const row = await this.projectsRepository.rotateClientSecret(
+      projectId,
+      clientId,
+      createHash('sha256').update(secret).digest('hex'),
+      secretPrefix,
+      secretCreatedAt,
+    );
+    if (!row)
+      throw new NotFoundException(
+        `Client ${clientId} not found for project ${projectId}`,
+      );
+    const redirectUris =
+      (await this.projectsRepository.listClients(projectId)).find(
+        (c) => c.clientId === clientId,
+      )?.redirectUris ?? [];
+    return {
+      ...this.publicClient(row, redirectUris),
+      clientSecret: `${secretPrefix}.${secret}`,
+    };
+  }
+
+  async addClientRedirectUri(projectId: string, clientId: string, uri: string) {
+    const client = await this.requireClient(projectId, clientId);
+    this.validateUri(uri, client.kind);
+    await this.projectsRepository.addClientRedirectUri(clientId, uri);
+    return this.projectsRepository
+      .listClients(projectId)
+      .then((rows) => rows.find((row) => row.clientId === clientId));
+  }
+
+  async removeClientRedirectUri(
+    projectId: string,
+    clientId: string,
+    uri: string,
+  ) {
+    await this.requireClient(projectId, clientId);
+    await this.projectsRepository.removeClientRedirectUri(clientId, uri);
+    return this.projectsRepository
+      .listClients(projectId)
+      .then((rows) => rows.find((row) => row.clientId === clientId));
+  }
+
+  private validateUri(uri: string, kind: string): void {
+    try {
+      validateRedirectUri(uri, kind as 'web' | 'spa' | 'native' | 'service');
+    } catch (error) {
+      throw new BadRequestException(
+        error instanceof Error ? error.message : 'Invalid redirect URI',
+      );
+    }
+  }
+
+  private async requireClient(projectId: string, clientId: string) {
+    const row = await this.projectsRepository.findClient(projectId, clientId);
+    if (!row)
+      throw new NotFoundException(
+        `Client ${clientId} not found for project ${projectId}`,
+      );
+    return row;
+  }
+
+  private publicClient<T extends { secretHash: string | null }>(
+    row: T,
+    redirectUris: string[],
+  ) {
+    const { secretHash: _secretHash, ...safe } = row;
+    return { ...safe, redirectUris };
   }
 
   // ─── Project-Server Access ────────────────────────────────────────────

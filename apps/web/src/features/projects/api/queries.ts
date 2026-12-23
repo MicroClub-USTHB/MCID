@@ -6,6 +6,7 @@ import {
   fetchAccessAudit,
   fetchAccessMatrix,
   fetchApiKeyInfo,
+  fetchClients,
   fetchProject,
   fetchProjects,
   type ListAccessAuditParams,
@@ -46,6 +47,15 @@ export function useApiKeyInfoQuery(id: string) {
       return response.data;
     },
     enabled: allowed && id.length > 0,
+  });
+}
+
+export function useClientsQuery(projectId: string) {
+  const allowed = useCan('projects', 'read');
+  return useQuery({
+    queryKey: projectKeys.clients(projectId),
+    queryFn: async () => (await fetchClients(projectId)).data,
+    enabled: allowed && projectId.length > 0,
   });
 }
 

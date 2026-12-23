@@ -9,7 +9,7 @@ These endpoints serve the admin dashboard and are not meant for projects. They n
 
 The endpoints for projects are in the [Project API](/docs/api-reference/project/overview).
 
-91 endpoints in 16 groups.
+98 endpoints in 16 groups.
 
 ## Admin Access
 
@@ -137,6 +137,13 @@ The endpoints for projects are in the [Project API](/docs/api-reference/project/
 | `PATCH` | `/api/admin/projects/{id}/redirect-uri` | [Update allowed redirect URI(s)](/docs/api-reference/admin/projects#update-allowed-redirect-uris) |
 | `POST` | `/api/admin/projects/{id}/regenerate-api-key` | [Regenerate project API key (admin)](/docs/api-reference/admin/projects#regenerate-project-api-key-admin) |
 | `POST` | `/api/admin/projects/{id}/restore-key` | [Restore a revoked API key](/docs/api-reference/admin/projects#restore-a-revoked-api-key) |
+| `GET` | `/api/admin/projects/{projectId}/clients` | [List clients belonging to a project](/docs/api-reference/admin/projects#list-clients-belonging-to-a-project) |
+| `POST` | `/api/admin/projects/{projectId}/clients` | [Create a client for a project](/docs/api-reference/admin/projects#create-a-client-for-a-project) |
+| `PATCH` | `/api/admin/projects/{projectId}/clients/{clientId}` | [Update a project client](/docs/api-reference/admin/projects#update-a-project-client) |
+| `POST` | `/api/admin/projects/{projectId}/clients/{clientId}/deactivate` | [Deactivate a project client](/docs/api-reference/admin/projects#deactivate-a-project-client) |
+| `POST` | `/api/admin/projects/{projectId}/clients/{clientId}/redirect-uris` | [Add a redirect URI to a project client](/docs/api-reference/admin/projects#add-a-redirect-uri-to-a-project-client) |
+| `POST` | `/api/admin/projects/{projectId}/clients/{clientId}/redirect-uris/remove` | [Remove a redirect URI from a project client](/docs/api-reference/admin/projects#remove-a-redirect-uri-from-a-project-client) |
+| `POST` | `/api/admin/projects/{projectId}/clients/{clientId}/rotate-secret` | [Rotate a confidential client secret](/docs/api-reference/admin/projects#rotate-a-confidential-client-secret) |
 | `GET` | `/api/admin/projects/{projectId}/servers` | [List servers accessible by a project](/docs/api-reference/admin/projects#list-servers-accessible-by-a-project) |
 | `PUT` | `/api/admin/projects/{projectId}/servers/{serverId}` | [Grant or update project access to a server](/docs/api-reference/admin/projects#grant-or-update-project-access-to-a-server) |
 | `DELETE` | `/api/admin/projects/{projectId}/servers/{serverId}` | [Revoke project access to a server](/docs/api-reference/admin/projects#revoke-project-access-to-a-server) |

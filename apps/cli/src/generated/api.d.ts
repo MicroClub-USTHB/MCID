@@ -699,6 +699,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/projects/{projectId}/clients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List clients belonging to a project */
+        get: operations["ProjectsController_listClients"];
+        put?: never;
+        /** Create a client for a project */
+        post: operations["ProjectsController_createClient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/projects/{projectId}/clients/{clientId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update a project client */
+        patch: operations["ProjectsController_updateClient"];
+        trace?: never;
+    };
+    "/api/admin/projects/{projectId}/clients/{clientId}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deactivate a project client */
+        post: operations["ProjectsController_deactivateClient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/projects/{projectId}/clients/{clientId}/redirect-uris": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a redirect URI to a project client */
+        post: operations["ProjectsController_addClientRedirectUri"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/projects/{projectId}/clients/{clientId}/redirect-uris/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove a redirect URI from a project client */
+        post: operations["ProjectsController_removeClientRedirectUri"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/projects/{projectId}/clients/{clientId}/rotate-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rotate a confidential client secret
+         * @description The full secret is returned once and cannot be retrieved again.
+         */
+        post: operations["ProjectsController_rotateClientSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/projects/{projectId}/servers": {
         parameters: {
             query?: never;
@@ -2855,6 +2961,56 @@ export interface components {
              */
             serverId: string;
         };
+        ClientCreatedResponseDto: {
+            /** @enum {string} */
+            authMethod: "client_secret_basic" | "none";
+            backchannelLogoutUri?: string | null;
+            clientId: string;
+            /** @description Shown once for confidential clients. */
+            clientSecret?: string;
+            /** Format: date-time */
+            createdAt: string;
+            isActive: boolean;
+            /** @enum {string} */
+            kind: "web" | "spa" | "native" | "service";
+            name: string;
+            postLogoutRedirectUris: string[];
+            projectId: string;
+            redirectUris: string[];
+            /** Format: date-time */
+            secretCreatedAt?: string | null;
+            /** Format: date-time */
+            secretLastUsedAt?: string | null;
+            secretPrefix?: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ClientRedirectUriDto: {
+            /** @example https://events.example.com/callback */
+            uri: string;
+        };
+        ClientResponseDto: {
+            /** @enum {string} */
+            authMethod: "client_secret_basic" | "none";
+            backchannelLogoutUri?: string | null;
+            clientId: string;
+            /** Format: date-time */
+            createdAt: string;
+            isActive: boolean;
+            /** @enum {string} */
+            kind: "web" | "spa" | "native" | "service";
+            name: string;
+            postLogoutRedirectUris: string[];
+            projectId: string;
+            redirectUris: string[];
+            /** Format: date-time */
+            secretCreatedAt?: string | null;
+            /** Format: date-time */
+            secretLastUsedAt?: string | null;
+            secretPrefix?: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+        };
         CreateCategoryDto: {
             /**
              * @description Name of the Discord category
@@ -2902,6 +3058,14 @@ export interface components {
              * @enum {string}
              */
             type: "text" | "voice";
+        };
+        CreateClientDto: {
+            backchannelLogoutUri?: string | null;
+            /** @enum {string} */
+            kind: "web" | "spa" | "native" | "service";
+            /** @example Events web */
+            name: string;
+            postLogoutRedirectUris?: string[];
         };
         CreateInboundWebhookDto: {
             /**
@@ -4426,6 +4590,14 @@ export interface components {
         UpdateCacheSettingsDto: {
             permissionTtlMs?: number;
             statsTtlMs?: number;
+        };
+        UpdateClientDto: {
+            backchannelLogoutUri?: string | null;
+            /** @enum {string} */
+            kind?: "web" | "spa" | "native" | "service";
+            /** @example Events web */
+            name?: string;
+            postLogoutRedirectUris?: string[];
         };
         UpdateInboundWebhookDto: {
             acceptedOrigins?: string[];
@@ -6616,6 +6788,262 @@ export interface operations {
                 content?: never;
             };
             /** @description Project not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ProjectsController_listClients: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Project clients retrieved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientResponseDto"][];
+                };
+            };
+            /** @description Project not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ProjectsController_createClient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateClientDto"];
+            };
+        };
+        responses: {
+            /** @description Client created. A confidential client secret is returned once. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientCreatedResponseDto"];
+                };
+            };
+            /** @description Invalid client configuration. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Project not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ProjectsController_updateClient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                projectId: string;
+                /** @description Public client identifier */
+                clientId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateClientDto"];
+            };
+        };
+        responses: {
+            /** @description Client updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientCreatedResponseDto"];
+                };
+            };
+            /** @description Invalid client configuration. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client or project not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ProjectsController_deactivateClient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+                clientId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Client deactivated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientResponseDto"];
+                };
+            };
+            /** @description Client not found for project. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ProjectsController_addClientRedirectUri: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+                clientId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientRedirectUriDto"];
+            };
+        };
+        responses: {
+            /** @description Redirect URI added. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientResponseDto"];
+                };
+            };
+            /** @description Invalid redirect URI for client kind. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client not found for project. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ProjectsController_removeClientRedirectUri: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+                clientId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientRedirectUriDto"];
+            };
+        };
+        responses: {
+            /** @description Redirect URI removed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientResponseDto"];
+                };
+            };
+            /** @description Client not found for project. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ProjectsController_rotateClientSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+                clientId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Client secret rotated. Secret returned once. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientCreatedResponseDto"];
+                };
+            };
+            /** @description Client does not use client_secret_basic. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client not found for project. */
             404: {
                 headers: {
                     [name: string]: unknown;

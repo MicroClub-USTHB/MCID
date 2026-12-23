@@ -44,6 +44,13 @@ import { ListProjectServersDto } from './dto/list-project-servers.dto';
 import { ListProjectsByServerDto } from './dto/list-projects-by-server.dto';
 import { ListAccessMatrixDto } from './dto/list-access-matrix.dto';
 import { AuditAction, ListAuditDto } from './dto/list-audit.dto';
+import {
+  ClientCreatedResponseDto,
+  ClientRedirectUriDto,
+  ClientResponseDto,
+  CreateClientDto,
+  UpdateClientDto,
+} from './dto/client.dto';
 
 /** `AdminAccessGuard` sets `memberId` once the admin session is validated. */
 type RequestWithUser = Request & {
@@ -325,6 +332,150 @@ export class ProjectsController {
     @Body() dto: UpdateRedirectUriDto,
   ) {
     return this.projectsService.updateRedirectUri(id, dto);
+  }
+
+  @Get(':projectId/clients')
+  @RequirePermission('projects', 'read')
+  @ApiOperation({ summary: 'List clients belonging to a project' })
+  @ApiParam({ name: 'projectId', description: 'Project UUID' })
+  @ApiOkResponse({
+    description: 'Project clients retrieved.',
+    type: ClientResponseDto,
+    isArray: true,
+  })
+  @ApiNotFoundResponse({ description: 'Project not found.' })
+  listClients(@Param('projectId') projectId: string) {
+    return this.projectsService.listClients(projectId);
+  }
+
+  @Post(':projectId/clients')
+  @RequirePermission('projects', 'write')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Create a client for a project' })
+  @ApiParam({ name: 'projectId', description: 'Project UUID' })
+  @ApiBody({ type: CreateClientDto })
+  @ApiCreatedResponse({
+    description:
+      'Client created. A confidential client secret is returned once.',
+    type: ClientCreatedResponseDto,
+  })
+  @ApiBadRequestResponse({ description: 'Invalid client configuration.' })
+  @ApiNotFoundResponse({ description: 'Project not found.' })
+  async createClient(
+    @Param('projectId') projectId: string,
+    @Body() dto: CreateClientDto,
+    @Req() req: Request,
+  ) {
+    const client = await this.projectsService.createClient(projectId, dto);
+    (req as Request & { auditEntityId?: string }).auditEntityId =
+      client.clientId;
+    return client;
+  }
+
+  @Patch(':projectId/clients/:clientId')
+  @RequirePermission('projects', 'write')
+  @ApiOperation({ summary: 'Update a project client' })
+  @ApiParam({ name: 'projectId', description: 'Project UUID' })
+  @ApiParam({ name: 'clientId', description: 'Public client identifier' })
+  @ApiBody({ type: UpdateClientDto })
+  @ApiOkResponse({
+    description: 'Client updated.',
+    type: ClientCreatedResponseDto,
+  })
+  @ApiNotFoundResponse({ description: 'Client or project not found.' })
+  @ApiBadRequestResponse({ description: 'Invalid client configuration.' })
+  updateClient(
+    @Param('projectId') projectId: string,
+    @Param('clientId') clientId: string,
+    @Body() dto: UpdateClientDto,
+  ) {
+    return this.projectsService.updateClient(projectId, clientId, dto);
+  }
+
+  @Post(':projectId/clients/:clientId/deactivate')
+  @RequirePermission('projects', 'write')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Deactivate a project client' })
+  @ApiOkResponse({
+    description: 'Client deactivated.',
+    type: ClientResponseDto,
+  })
+  @ApiNotFoundResponse({ description: 'Client not found for project.' })
+  deactivateClient(
+    @Param('projectId') projectId: string,
+    @Param('clientId') clientId: string,
+  ) {
+    return this.projectsService.deactivateClient(projectId, clientId);
+  }
+
+  @Post(':projectId/clients/:clientId/rotate-secret')
+  @RequirePermission('project_keys', 'write')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Rotate a confidential client secret',
+    description:
+      'The full secret is returned once and cannot be retrieved again.',
+  })
+  @ApiOkResponse({
+    description: 'Client secret rotated. Secret returned once.',
+    type: ClientCreatedResponseDto,
+  })
+  @ApiBadRequestResponse({
+    description: 'Client does not use client_secret_basic.',
+  })
+  @ApiNotFoundResponse({ description: 'Client not found for project.' })
+  rotateClientSecret(
+    @Param('projectId') projectId: string,
+    @Param('clientId') clientId: string,
+  ) {
+    return this.projectsService.rotateClientSecret(projectId, clientId);
+  }
+
+  @Post(':projectId/clients/:clientId/redirect-uris')
+  @RequirePermission('projects', 'write')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Add a redirect URI to a project client' })
+  @ApiBody({ type: ClientRedirectUriDto })
+  @ApiOkResponse({
+    description: 'Redirect URI added.',
+    type: ClientResponseDto,
+  })
+  @ApiBadRequestResponse({
+    description: 'Invalid redirect URI for client kind.',
+  })
+  @ApiNotFoundResponse({ description: 'Client not found for project.' })
+  addClientRedirectUri(
+    @Param('projectId') projectId: string,
+    @Param('clientId') clientId: string,
+    @Body() dto: ClientRedirectUriDto,
+  ) {
+    return this.projectsService.addClientRedirectUri(
+      projectId,
+      clientId,
+      dto.uri,
+    );
+  }
+
+  @Post(':projectId/clients/:clientId/redirect-uris/remove')
+  @RequirePermission('projects', 'write')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Remove a redirect URI from a project client' })
+  @ApiBody({ type: ClientRedirectUriDto })
+  @ApiOkResponse({
+    description: 'Redirect URI removed.',
+    type: ClientResponseDto,
+  })
+  @ApiNotFoundResponse({ description: 'Client not found for project.' })
+  removeClientRedirectUri(
+    @Param('projectId') projectId: string,
+    @Param('clientId') clientId: string,
+    @Body() dto: ClientRedirectUriDto,
+  ) {
+    return this.projectsService.removeClientRedirectUri(
+      projectId,
+      clientId,
+      dto.uri,
+    );
   }
 
   // ─── Project-Server Access ─────────────────────────────────────────

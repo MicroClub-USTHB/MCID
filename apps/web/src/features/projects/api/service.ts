@@ -5,6 +5,10 @@ import type {
   AccessAuditAction,
   AccessMatrixEntry,
   ApiKeyInfoDto,
+  ClientDto,
+  CreateClientPayload,
+  CreateClientResponse,
+  UpdateClientPayload,
   CreateProjectPayload,
   CreateProjectResponse,
   ProjectDto,
@@ -113,6 +117,47 @@ export function updateRedirectUri(
   return apiClient.patch<{ projectId: string; redirectUri: string }>(
     `/admin/projects/${id}/redirect-uri`,
     { redirectUri }
+  );
+}
+
+export function fetchClients(projectId: string) {
+  return apiClient.get<ClientDto[]>(`/admin/projects/${projectId}/clients`);
+}
+
+export function createClient(projectId: string, payload: CreateClientPayload) {
+  return apiClient.post<CreateClientResponse>(`/admin/projects/${projectId}/clients`, payload);
+}
+
+export function updateClient(projectId: string, clientId: string, payload: UpdateClientPayload) {
+  return apiClient.patch<CreateClientResponse>(
+    `/admin/projects/${projectId}/clients/${encodeURIComponent(clientId)}`,
+    payload
+  );
+}
+
+export function deactivateClient(projectId: string, clientId: string) {
+  return apiClient.post<ClientDto>(
+    `/admin/projects/${projectId}/clients/${encodeURIComponent(clientId)}/deactivate`
+  );
+}
+
+export function rotateClientSecret(projectId: string, clientId: string) {
+  return apiClient.post<CreateClientResponse>(
+    `/admin/projects/${projectId}/clients/${encodeURIComponent(clientId)}/rotate-secret`
+  );
+}
+
+export function addClientRedirectUri(projectId: string, clientId: string, uri: string) {
+  return apiClient.post<ClientDto>(
+    `/admin/projects/${projectId}/clients/${encodeURIComponent(clientId)}/redirect-uris`,
+    { uri }
+  );
+}
+
+export function removeClientRedirectUri(projectId: string, clientId: string, uri: string) {
+  return apiClient.post<ClientDto>(
+    `/admin/projects/${projectId}/clients/${encodeURIComponent(clientId)}/redirect-uris/remove`,
+    { uri }
   );
 }
 

@@ -1,0 +1,40 @@
+---
+title: "Project clients"
+description: "Register application clients and their redirect URIs under a project."
+---
+
+MCID stores each program that belongs to a project as a client. A project can have separate clients for a web backend, single-page app, native application or service.
+
+## Client kinds
+
+| Kind | Authentication method | Typical use |
+| --- | --- | --- |
+| `web` | `client_secret_basic` | A backend that can protect a secret |
+| `service` | `client_secret_basic` | A backend acting without a member |
+| `spa` | `none` | A browser application that cannot keep a secret |
+| `native` | `none` | A mobile, desktop or command-line application |
+
+MCID returns a client secret only when a confidential client is created, rotated, or changed from a public to a confidential kind. Save it at that time. MCID stores a hash and does not return the secret again. Rotating it immediately replaces the prior secret.
+
+## Redirect URI registration
+
+Each redirect URI is a separate client record. HTTPS addresses are accepted for every kind. Native clients can also register `http://localhost`, `http://127.0.0.1` or `http://[::1]` with any port, plus private-use schemes such as `com.example.app:/callback`. Registration rejects fragments, wildcards, user information, and other insecure HTTP addresses.
+
+MCID compares registered redirect URIs exactly. A trailing slash, different case, extra query parameter or port is a different URI.
+
+## Admin API
+
+With an admin session and the applicable `projects` or `project_keys` permission, use these project-scoped routes:
+
+- `GET` and `POST /api/admin/projects/:projectId/clients`
+- `PATCH /api/admin/projects/:projectId/clients/:clientId`
+- `POST /api/admin/projects/:projectId/clients/:clientId/deactivate`
+- `POST /api/admin/projects/:projectId/clients/:clientId/rotate-secret`
+- `POST /api/admin/projects/:projectId/clients/:clientId/redirect-uris`
+- `POST /api/admin/projects/:projectId/clients/:clientId/redirect-uris/remove`
+
+The admin project page lists and manages these client records.
+
+The existing `/auth/authorize` and `/auth/sso/authorize` login endpoints remain project-based in this release. They continue to receive the project UUID as `client_id` and read the legacy project redirect URI field. The client records provide the separate administration model; they do not add a new OAuth authorization flow.
+
+Source: `apps/api/src/modules/projects/projects.controller.ts`, `apps/api/src/modules/projects/projects.service.ts`, `apps/api/src/modules/projects/projects.repository.ts`, `apps/web/src/features/projects/api/service.ts`, `apps/web/src/app/dashboard/projects/[id]/project-detail-view.tsx`.

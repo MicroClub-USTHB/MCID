@@ -24,6 +24,7 @@ import {
   ApiKeyRotationModal,
   ProjectForm,
   RedirectUriManager,
+  ClientManager,
 } from '@/features/projects/components';
 import type { ProjectFormValues } from '@/features/projects/types';
 import { Can } from '@/shared/components/common';
@@ -232,6 +233,8 @@ function ProjectDetailView({ id }: ProjectDetailViewProps) {
           isSubmitting={updateRedirectMutation.isPending}
         />
       </section>
+
+      <ClientManager projectId={id} />
 
       {canDelete ? (
         <div className="flex justify-end border-t border-border pt-4">

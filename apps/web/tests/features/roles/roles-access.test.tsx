@@ -8,6 +8,7 @@ import { server } from '../../setup';
 import { signInAs } from '../../helpers/auth';
 import { RolesView } from '@/app/dashboard/servers/[id]/roles/roles-view';
 import { RoleDetailView } from '@/app/dashboard/servers/[id]/roles/[roleId]/role-detail-view';
+import { PERMISSION_CATALOG } from '@/features/roles/types';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -90,6 +91,7 @@ function mockRolesView() {
 function mockRoleDetail() {
   server.use(
     http.get('*/api/servers', () => HttpResponse.json([serverDto])),
+    http.get('*/api/permissions/catalog', () => HttpResponse.json(PERMISSION_CATALOG)),
     http.get('*/api/admin/stats/roles', () => HttpResponse.json(roleStats)),
     http.get(
       `*/api/permissions/admin/servers/${SERVER_ID}/roles/:roleId/permissions`,
