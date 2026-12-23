@@ -8,6 +8,7 @@ import cookieParser from 'cookie-parser';
 import { AppModule } from '../../src/app.module';
 import { DatabaseInitService } from '../../src/database/database-init.service';
 import { PostgresExceptionFilter } from '../../src/common/filters/drizzle.filter';
+import { rejectMalformedContentType } from '../../src/common/middleware/content-type.middleware';
 
 /**
  * Bootstrap a full NestJS application instance suitable for E2E tests.
@@ -44,6 +45,8 @@ export async function createTestApp(
     rawBody: true,
   });
 
+  // Reject malformed Content-Type headers before body-parser/type-is throws.
+  app.use(rejectMalformedContentType);
   // Base64 webhook avatars overflow Express's default 100kb JSON body limit
   app.useBodyParser('json', { limit: '512kb' });
 

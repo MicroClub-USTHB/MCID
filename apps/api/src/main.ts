@@ -9,6 +9,7 @@ import cookieParser from 'cookie-parser';
 
 import { HttpAdapterHost } from '@nestjs/core';
 import { PostgresExceptionFilter } from './common/filters/drizzle.filter';
+import { rejectMalformedContentType } from './common/middleware/content-type.middleware';
 import {
   applyApiPrefix,
   createOpenApiDocument,
@@ -21,6 +22,8 @@ async function bootstrap() {
     rawBody: true,
   });
   app.enableShutdownHooks();
+  // Reject malformed Content-Type headers before body-parser/type-is throws.
+  app.use(rejectMalformedContentType);
   // Webhook avatars arrive as base64 JSON (up to 256KB decoded), which
   // overflows Express's default 100kb JSON body limit
   app.useBodyParser('json', { limit: '512kb' });
