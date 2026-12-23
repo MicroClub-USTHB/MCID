@@ -21,6 +21,7 @@ import { registerRoleCommand } from './commands/role.js';
 import { registerAccessCommand } from './commands/access.js';
 import { registerOpsCommand } from './commands/ops.js';
 import { registerDevCommand } from './commands/dev.js';
+import { registerKeysCommand } from './commands/keys.js';
 import { addExamples } from './lib/help.js';
 import { addCommandExamples } from './lib/examples.js';
 
@@ -79,6 +80,7 @@ registerRoleCommand(program);
 registerAccessCommand(program);
 registerOpsCommand(program);
 registerDevCommand(program);
+registerKeysCommand(program);
 
 // Short, copyable examples on each group's --help (#228).
 const GROUP_EXAMPLES: Record<string, string[]> = {
@@ -105,6 +107,7 @@ const GROUP_EXAMPLES: Record<string, string[]> = {
   webhook: ['mcid-cli webhook list', 'mcid-cli webhook send contact-form --example --print-curl'],
   ops: ['mcid-cli status', 'mcid-cli audit list --since 24h --action access'],
   dev: ['mcid-cli dev sso --project portal', 'mcid-cli dev check @alice project:read'],
+  keys: ['mcid-cli keys list', 'mcid-cli keys withdraw <kid> --yes'],
   schema: [
     'mcid-cli schema validate form.json',
     'mcid-cli schema preview form.json --profile prod',
@@ -127,7 +130,7 @@ Getting started
   mcid-cli dev sso --project portal   test sign-in before you write code
 
 Main groups
-  project  server  sync  member  role  access  webhook  audit  stats  settings  dev
+  project  server  sync  member  role  access  webhook  audit  stats  settings  keys  dev
 
 Run mcid-cli <group> --help for the commands of a group, or mcid-cli --help for everything.
 `;
