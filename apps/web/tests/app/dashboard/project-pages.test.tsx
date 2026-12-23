@@ -86,9 +86,7 @@ describe('project pages', () => {
       redirectUris: ['https://a.test/cb', 'https://b.test/cb'],
     };
     server.use(
-      http.get(`${API_URL}/admin/projects/proj_1/clients`, () =>
-        HttpResponse.json([client])
-      ),
+      http.get(`${API_URL}/admin/projects/proj_1/clients`, () => HttpResponse.json([client])),
       http.post(
         `${API_URL}/admin/projects/proj_1/clients/:clientId/redirect-uris`,
         async ({ request }) => {
