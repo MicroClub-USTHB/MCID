@@ -10,6 +10,7 @@ export const PROJECT_SCOPES = [
   'manage_roles',
   'manage_channels',
   'manage_events',
+  'verify_identities',
 ] as const;
 export type ProjectScope = (typeof PROJECT_SCOPES)[number];
 
