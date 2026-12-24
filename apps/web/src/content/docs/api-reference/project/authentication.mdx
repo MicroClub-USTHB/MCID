@@ -177,7 +177,7 @@ Rotates an active session. The caller presents the still-valid session token (as
 | --- | --- | --- |
 | `200` | Session refreshed - new access and refresh tokens. | `RefreshTokenResponseDto` |
 | `400` | Invalid request body (e.g. empty refresh token). |  |
-| `401` | Invalid/expired session token or refresh token. |  |
+| `401` | Invalid/expired session token or refresh token. For a project session, also returned when the member has left the server or lost the role the project requires: the session is then deleted instead of rotated, and the member must log in again. |  |
 | `429` | Too many refresh requests - retry after a short delay. |  |
 
 <SwaggerLink tag="Authentication" operationId="AuthController_refreshToken" />
@@ -200,7 +200,7 @@ Requires a valid `X-API-Key` header. Only sessions belonging to the calling proj
 | --- | --- | --- |
 | `200` | Session valid - member + roles. | `ValidateSessionResponseDto` |
 | `400` | Invalid request body (e.g. empty token). |  |
-| `401` | Invalid or expired session token. |  |
+| `401` | Invalid or expired session token. Also returned when the member has left the server or lost the role the project requires: the session is then deleted, and the member must log in again. |  |
 | `429` | Too many validation requests - retry after a short delay. |  |
 
 <SwaggerLink tag="Authentication" operationId="AuthController_validateSession" />

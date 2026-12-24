@@ -6,6 +6,7 @@ import { PermissionCacheService } from '../../permissions/permission-cache.servi
 import { ServersRepository } from '../../servers/servers.repository';
 import { AdminAccessService } from '../../admin-access/admin-access.service';
 import { AuditService } from '../../audit/audit.service';
+import { SessionRevocationService } from '../../project-access/session-revocation.service';
 
 const mockMemberRepo = {
   upsertMember: jest.fn(),
@@ -37,6 +38,11 @@ const mockAdminAccess = {
 };
 
 const mockAudit = { logAction: jest.fn() };
+
+const mockSessionRevocation = {
+  revokeForServer: jest.fn(),
+  revokeWhereNotAllowed: jest.fn(),
+};
 
 const rootGuild: any = {
   id: 'guild-1',
@@ -91,9 +97,15 @@ describe('MemberSyncService', () => {
         { provide: ServersRepository, useValue: mockServersRepo },
         { provide: AdminAccessService, useValue: mockAdminAccess },
         { provide: AuditService, useValue: mockAudit },
+        {
+          provide: SessionRevocationService,
+          useValue: mockSessionRevocation,
+        },
       ],
     }).compile();
     service = module.get(MemberSyncService);
+    mockSessionRevocation.revokeForServer.mockResolvedValue(0);
+    mockSessionRevocation.revokeWhereNotAllowed.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -285,6 +297,26 @@ describe('MemberSyncService', () => {
         expect.any(String),
       );
     });
+
+    it('revokes the member sessions on this server', async () => {
+      await service.handleMemberRemove(makeGuildMember());
+
+      expect(mockSessionRevocation.revokeForServer).toHaveBeenCalledWith(
+        'user-1',
+        'guild-1',
+        'left_server',
+      );
+    });
+
+    it('marks the membership inactive before revoking sessions', async () => {
+      await service.handleMemberRemove(makeGuildMember());
+
+      expect(
+        mockMemberRepo.upsertServerMembership.mock.invocationCallOrder[0],
+      ).toBeLessThan(
+        mockSessionRevocation.revokeForServer.mock.invocationCallOrder[0],
+      );
+    });
   });
 
   // ── handleMemberUpdate ────────────────────────────────────────────────
@@ -330,6 +362,64 @@ describe('MemberSyncService', () => {
       await service.handleMemberUpdate(same, same);
       expect(mockMemberRepo.upsertMember).not.toHaveBeenCalled();
     });
+
+    it('revokes sessions where no longer allowed when a role is lost', async () => {
+      // DB had role-1 and role-2; Discord now reports only role-1.
+      mockMemberRepo.replaceMemberRoles.mockResolvedValue(['role-1', 'role-2']);
+      const oldMember = memberWithRoles(['role-1', 'role-2']);
+      const newMember = memberWithRoles(['role-1']);
+
+      await service.handleMemberUpdate(oldMember, newMember);
+
+      expect(mockSessionRevocation.revokeWhereNotAllowed).toHaveBeenCalledWith(
+        'user-1',
+        'guild-1',
+        'lost_role',
+      );
+      expect(
+        mockMemberRepo.replaceMemberRoles.mock.invocationCallOrder[0],
+      ).toBeLessThan(
+        mockSessionRevocation.revokeWhereNotAllowed.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('uses the roles stored in the DB, not oldMember, to detect a lost role', async () => {
+      // Partial oldMember: its role cache is empty, but the DB knew role-2.
+      mockMemberRepo.replaceMemberRoles.mockResolvedValue(['role-1', 'role-2']);
+      const oldMember = memberWithRoles([]);
+      const newMember = memberWithRoles(['role-1']);
+
+      await service.handleMemberUpdate(oldMember, newMember);
+
+      expect(mockSessionRevocation.revokeWhereNotAllowed).toHaveBeenCalledTimes(
+        1,
+      );
+    });
+
+    it('does not revoke when roles are only gained', async () => {
+      mockMemberRepo.replaceMemberRoles.mockResolvedValue(['role-1']);
+      const oldMember = memberWithRoles(['role-1']);
+      const newMember = memberWithRoles(['role-1', 'role-2']);
+
+      await service.handleMemberUpdate(oldMember, newMember);
+
+      expect(mockMemberRepo.replaceMemberRoles).toHaveBeenCalled();
+      expect(
+        mockSessionRevocation.revokeWhereNotAllowed,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('does not revoke when only the profile changed', async () => {
+      const base = makeGuildMember();
+      const renamed = makeGuildMember({ nickname: 'bob' });
+
+      await service.handleMemberUpdate(base, renamed);
+
+      expect(mockMemberRepo.replaceMemberRoles).not.toHaveBeenCalled();
+      expect(
+        mockSessionRevocation.revokeWhereNotAllowed,
+      ).not.toHaveBeenCalled();
+    });
   });
 
   // ── unregistered guild guard ─────────────────────────────────────────
@@ -348,6 +438,7 @@ describe('MemberSyncService', () => {
       await service.handleMemberRemove(makeGuildMember());
       expect(mockMemberRepo.upsertServerMembership).not.toHaveBeenCalled();
       expect(mockMemberRepo.recordMemberDeparture).not.toHaveBeenCalled();
+      expect(mockSessionRevocation.revokeForServer).not.toHaveBeenCalled();
     });
 
     it('handleMemberUpdate is a no-op', async () => {

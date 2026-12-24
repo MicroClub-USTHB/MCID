@@ -538,7 +538,12 @@ export class AuthController {
     description: 'Session valid — member + roles.',
     type: ValidateSessionResponseDto,
   })
-  @ApiUnauthorizedResponse({ description: 'Invalid or expired session token.' })
+  @ApiUnauthorizedResponse({
+    description:
+      'Invalid or expired session token. Also returned when the member has ' +
+      'left the server or lost the role the project requires: the session is ' +
+      'then deleted, and the member must log in again.',
+  })
   @ApiBadRequestResponse({
     description: 'Invalid request body (e.g. empty token).',
   })
@@ -687,18 +692,12 @@ export class AuthController {
     const resolved = await this.ssoService.resolveSession(ssoToken);
 
     if (resolved) {
-      const roleIds = await this.ssoService.getMemberRoleIdsInServer(
-        resolved.member.id,
-        dto.server_id,
-      );
-
       const result = await this.authService.authorizeWithSso(
         resolved.member.id,
         dto.client_id,
         dto.redirect_uri,
         dto.server_id,
         dto.state,
-        roleIds,
       );
 
       if (result.ok) {
@@ -808,7 +807,11 @@ export class AuthController {
     type: RefreshTokenResponseDto,
   })
   @ApiUnauthorizedResponse({
-    description: 'Invalid/expired session token or refresh token.',
+    description:
+      'Invalid/expired session token or refresh token. For a project session, ' +
+      'also returned when the member has left the server or lost the role the ' +
+      'project requires: the session is then deleted instead of rotated, and ' +
+      'the member must log in again.',
   })
   @ApiBadRequestResponse({
     description: 'Invalid request body (e.g. empty refresh token).',
