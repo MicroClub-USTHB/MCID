@@ -3,6 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { SessionLifecycleService } from './session-lifecycle.service';
 import { SessionRepository } from '../repositories/session.repository';
+import { ProjectAccessService } from '../../projects/project-access.service';
 import { hashRefreshToken } from '../../../common/utils/refresh-token.util';
 
 const mockSessionRepository = {
@@ -13,6 +14,10 @@ const mockSessionRepository = {
   deleteById: jest.fn(),
 };
 
+const mockProjectAccessService = {
+  mayUse: jest.fn().mockResolvedValue(true),
+};
+
 describe('SessionLifecycleService', () => {
   let service: SessionLifecycleService;
 
@@ -21,6 +26,10 @@ describe('SessionLifecycleService', () => {
       providers: [
         SessionLifecycleService,
         { provide: SessionRepository, useValue: mockSessionRepository },
+        {
+          provide: ProjectAccessService,
+          useValue: mockProjectAccessService,
+        },
         {
           provide: ConfigService,
           useValue: {
