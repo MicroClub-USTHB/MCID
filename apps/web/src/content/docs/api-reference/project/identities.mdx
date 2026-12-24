@@ -28,4 +28,55 @@ Members who linked an account on the provider, optionally only those holding one
 
 <SwaggerLink tag="Identities" operationId="IdentitiesController_list" />
 
+## Save an account the member proved they own
+
+<Endpoint method="PUT" path="/api/servers/{serverId}/members/{discordId}/identities/{provider}" />
+
+For a project that made the member sign in with the provider (for GitHub, an OAuth sign-in) and read the account from it. The link is stored as verified. It replaces the member's own link and any other member's unverified link to the same username. It is refused when another member already verified that account, by username or by id.
+
+**Authentication:** Project API key (`X-API-Key` header)
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `serverId` | path | `string` | yes | Discord server ID |
+| `discordId` | path | `string` | yes | Discord member ID |
+| `provider` | path | `"github"` | yes |  |
+
+**Request body** (JSON, required): [LinkVerifiedIdentityDto schema](#linkverifiedidentitydto-schema).
+
+**Responses**
+
+| Status | Description | Body |
+| --- | --- | --- |
+| `200` | Link saved as verified | `VerifiedIdentityResponseDto` |
+| `400` | Unknown provider, or invalid username or account id |  |
+| `401` | Missing or invalid API key |  |
+| `403` | Project lacks the verify_identities scope on this server |  |
+| `404` | Server not found, or the member is not in it |  |
+| `409` | Another member already verified this account |  |
+
+<SwaggerLink tag="Identities" operationId="MemberIdentitiesController_linkVerified" />
+
+## Schemas
+
+### LinkVerifiedIdentityDto schema
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `externalId` | `string` | yes | The provider's stable account id (for GitHub, the numeric `id` from `GET /user`). It identifies the account after a username change. |
+| `handle` | `string` | yes | The username the provider returned for the signed-in account (for GitHub, `login` from `GET /user`). |
+
+### VerifiedIdentityResponseDto schema
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `externalId` | `string or null` | yes |  |
+| `handle` | `string` | yes | Stored lowercase. |
+| `memberId` | `string` | yes |  |
+| `provider` | `string` | yes |  |
+| `verified` | `boolean` | yes |  |
+| `verifiedAt` | `string or null` | yes |  |
+
 Source: `apps/api/openapi.json`.

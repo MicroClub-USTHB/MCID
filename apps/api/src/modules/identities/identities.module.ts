@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../../database/database.module';
+import { AuditModule } from '../audit/audit.module';
 import { IdentitiesRepository } from './identities.repository';
 import { IdentitiesService } from './identities.service';
 
@@ -9,7 +10,7 @@ import { IdentitiesService } from './identities.service';
  * The HTTP endpoint lives in IdentitiesApiModule.
  */
 @Module({
-  imports: [DatabaseModule],
+  imports: [DatabaseModule, AuditModule],
   providers: [IdentitiesService, IdentitiesRepository],
   exports: [IdentitiesService],
 })

@@ -34,6 +34,7 @@ export const PROJECT_SCOPES = [
   'manage_roles',
   'manage_channels',
   'manage_events',
+  'verify_identities',
 ] as const;
 export type ProjectScope = (typeof PROJECT_SCOPES)[number];
 
@@ -42,6 +43,7 @@ export const OPT_IN_PROJECT_SCOPES: readonly ProjectScope[] = [
   'manage_roles',
   'manage_channels',
   'manage_events',
+  'verify_identities',
 ];
 
 /** The scopes a grant gets when it names none. */

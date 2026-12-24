@@ -1,6 +1,6 @@
 ---
 title: 'Inbound webhooks: linking accounts'
-description: 'Turn a submitted username into a member account link, and read the links back by Discord role.'
+description: 'Turn a submitted username into a member account link, save a verified one, and read the links back by Discord role.'
 ---
 
 A webhook can do more than store what it receives. With an **identity mapping**, each accepted submission also records an account that a member holds on another service, such as their GitHub username. A project can then ask MCID which members linked an account and which Discord roles they hold, for example to build a department leaderboard.
@@ -12,7 +12,7 @@ Links live in their own table, `member_identities`, not on the member. Only memb
 - A member has at most one account per provider.
 - An account can be linked to only one member.
 - `github` is the only provider today. A new provider is one entry in `identity-providers.ts`, with no schema change.
-- A link made through a webhook is taken on trust. `verified_at` stays empty, which leaves room for a proof step later.
+- A link made through a webhook is taken on trust: `verified_at` stays empty. A project that proves ownership saves a [verified link](#verified-links) instead.
 
 ## Setting the mapping
 
@@ -49,7 +49,24 @@ MCID checks the link before it stores anything, so the caller sees the reason an
 
 The mapping is applied whether the submission comes in one request or from a draft that is submitted at the end.
 
-## Reading the links
+## Verified links
+
+A typed username proves nothing: a member can type someone else's. A project that makes the member sign in with the provider, and reads the account from that sign-in, can save the link as verified. For GitHub, that is an OAuth sign-in followed by `GET https://api.github.com/user` with the member's token, which returns the `login` and the numeric `id`.
+
+```bash
+PUT /api/servers/{serverId}/members/{discordId}/identities/github
+X-API-Key: <project key>
+
+{ "handle": "octocat", "externalId": "583231" }
+```
+
+- The project needs the `verify_identities` scope on that server. It is opt-in: an admin grants it only to a project that really runs the sign-in, because MCID trusts what the project sends.
+- The member has to be an active member of that server, otherwise 404.
+- The link is saved with `verified_at` set and `external_id` holding the provider's id, and replaces the member's own link for that provider.
+- Another member's unverified link to the same username is removed, so the real owner can take back a username someone else typed first. That write is audited as `identity_verified` with severity `warning`, naming the members whose link was removed.
+- When another member already verified the account, under the same username or the same id (a renamed account), the answer is 409 and nothing changes.
+- A webhook submission for the same member later replaces the verified link with an unverified one, as any submission does.
+
 
 Your project reads them with its API key.
 
@@ -57,6 +74,6 @@ Your project reads them with its API key.
 GET /api/identities?provider=github&roleIds=123456789012345678,234567890123456789
 ```
 
-`roleIds` is optional. When it is set, only members who hold at least one of those Discord roles are returned. Each entry has the member id, the username, and whether the link is verified. For the exact fields, see [Identities](/docs/api-reference/project/identities).
+`roleIds` is optional. When it is set, only members who hold at least one of those Discord roles are returned. Each entry has the member id, the username, and whether the link is verified. A project that must not trust typed usernames keeps only the entries with `verified: true`. For the exact fields, see [Identities](/docs/api-reference/project/identities).
 
-Source: `apps/api/src/modules/identities/identities.service.ts`, `apps/api/src/modules/identities/identities.controller.ts`, `apps/api/src/modules/identities/identity-providers.ts`, `apps/api/src/modules/inbound-webhooks/identity-mapping.ts`, `apps/api/src/modules/inbound-webhooks/inbound-webhooks.service.ts`, `apps/api/src/database/entities/member-identity.entity.ts`.
+Source: `apps/api/src/modules/identities/identities.service.ts`, `apps/api/src/modules/identities/identities.controller.ts`, `apps/api/src/modules/identities/member-identities.controller.ts`, `apps/api/src/modules/identities/identities.repository.ts`, `apps/api/src/modules/identities/identity-providers.ts`, `apps/api/src/modules/inbound-webhooks/identity-mapping.ts`, `apps/api/src/modules/inbound-webhooks/inbound-webhooks.service.ts`, `apps/api/src/database/entities/member-identity.entity.ts`.

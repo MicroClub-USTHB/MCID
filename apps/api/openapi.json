@@ -1756,6 +1756,30 @@
         ],
         "type": "object"
       },
+      "LinkVerifiedIdentityDto": {
+        "additionalProperties": false,
+        "properties": {
+          "externalId": {
+            "description": "The provider's stable account id (for GitHub, the numeric `id` from `GET /user`). It identifies the account after a username change.",
+            "example": "583231",
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "handle": {
+            "description": "The username the provider returned for the signed-in account (for GitHub, `login` from `GET /user`).",
+            "example": "octocat",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle",
+          "externalId"
+        ],
+        "type": "object"
+      },
       "LogoutAllDto": {
         "additionalProperties": false,
         "properties": {
@@ -2492,7 +2516,7 @@
         "additionalProperties": false,
         "properties": {
           "scopes": {
-            "description": "Scopes to grant for this server. If omitted, every scope except opt-in scopes (manage_roles, manage_channels, manage_events) is granted.",
+            "description": "Scopes to grant for this server. If omitted, every scope except opt-in scopes (manage_roles, manage_channels, manage_events, verify_identities) is granted.",
             "example": [
               "read_members",
               "check_permissions"
@@ -2505,7 +2529,8 @@
                 "manage_inbound_webhooks",
                 "manage_roles",
                 "manage_channels",
-                "manage_events"
+                "manage_events",
+                "verify_identities"
               ],
               "type": "string"
             },
@@ -3120,7 +3145,7 @@
             "$ref": "#/components/schemas/AccessOperationsDto"
           },
           "scopes": {
-            "description": "Scopes granted to this project for this server. If omitted, keeps the current scopes, or for a new grant every scope except the opt-in scopes (manage_roles, manage_channels, manage_events).",
+            "description": "Scopes granted to this project for this server. If omitted, keeps the current scopes, or for a new grant every scope except the opt-in scopes (manage_roles, manage_channels, manage_events, verify_identities).",
             "example": [
               "read_members",
               "check_permissions"
@@ -3133,7 +3158,8 @@
                 "manage_inbound_webhooks",
                 "manage_roles",
                 "manage_channels",
-                "manage_events"
+                "manage_events",
+                "verify_identities"
               ],
               "type": "string"
             },
@@ -4048,6 +4074,47 @@
         "required": [
           "member",
           "roles"
+        ],
+        "type": "object"
+      },
+      "VerifiedIdentityResponseDto": {
+        "additionalProperties": false,
+        "properties": {
+          "externalId": {
+            "example": "583231",
+            "nullable": true,
+            "type": "string"
+          },
+          "handle": {
+            "description": "Stored lowercase.",
+            "example": "octocat",
+            "type": "string"
+          },
+          "memberId": {
+            "example": "123456789012345678",
+            "type": "string"
+          },
+          "provider": {
+            "example": "github",
+            "type": "string"
+          },
+          "verified": {
+            "example": true,
+            "type": "boolean"
+          },
+          "verifiedAt": {
+            "example": "2026-12-24T10:00:00.000Z",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "memberId",
+          "provider",
+          "handle",
+          "externalId",
+          "verified",
+          "verifiedAt"
         ],
         "type": "object"
       },
@@ -6310,7 +6377,8 @@
                 "manage_inbound_webhooks",
                 "manage_roles",
                 "manage_channels",
-                "manage_events"
+                "manage_events",
+                "verify_identities"
               ],
               "type": "string"
             }
@@ -6403,7 +6471,8 @@
                 "manage_inbound_webhooks",
                 "manage_roles",
                 "manage_channels",
-                "manage_events"
+                "manage_events",
+                "verify_identities"
               ],
               "type": "string"
             }
@@ -6883,7 +6952,8 @@
                 "manage_inbound_webhooks",
                 "manage_roles",
                 "manage_channels",
-                "manage_events"
+                "manage_events",
+                "verify_identities"
               ],
               "type": "string"
             }
@@ -11962,6 +12032,91 @@
         "summary": "Get a single member by Discord ID",
         "tags": [
           "Members"
+        ]
+      }
+    },
+    "/api/servers/{serverId}/members/{discordId}/identities/{provider}": {
+      "put": {
+        "description": "For a project that made the member sign in with the provider (for GitHub, an OAuth sign-in) and read the account from it. The link is stored as verified. It replaces the member's own link and any other member's unverified link to the same username. It is refused when another member already verified that account, by username or by id.",
+        "operationId": "MemberIdentitiesController_linkVerified",
+        "parameters": [
+          {
+            "description": "Discord server ID",
+            "in": "path",
+            "name": "serverId",
+            "required": true,
+            "schema": {
+              "example": "987654321098765432",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Discord member ID",
+            "in": "path",
+            "name": "discordId",
+            "required": true,
+            "schema": {
+              "example": "123456789012345678",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "enum": [
+                "github"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkVerifiedIdentityDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifiedIdentityResponseDto"
+                }
+              }
+            },
+            "description": "Link saved as verified"
+          },
+          "400": {
+            "description": "Unknown provider, or invalid username or account id"
+          },
+          "401": {
+            "description": "Missing or invalid API key"
+          },
+          "403": {
+            "description": "Project lacks the verify_identities scope on this server"
+          },
+          "404": {
+            "description": "Server not found, or the member is not in it"
+          },
+          "409": {
+            "description": "Another member already verified this account"
+          }
+        },
+        "security": [
+          {
+            "api-key": []
+          }
+        ],
+        "summary": "Save an account the member proved they own",
+        "tags": [
+          "Identities"
         ]
       }
     },
