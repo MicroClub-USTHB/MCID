@@ -9,11 +9,12 @@ import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Request } from 'express';
 import { DRIZZLE } from '../../database/database.module';
 import * as schema from '../../database/entities';
-import { extractSessionToken, validateSession } from '../utils/auth.util';
+import { extractSessionToken, validateSessionRecord } from '../utils/auth.util';
 
 export type RequestWithSession = Request & {
   memberId: string;
   sessionToken: string;
+  sessionProjectId: string | null;
 };
 
 @Injectable()
@@ -30,10 +31,11 @@ export class SessionGuard implements CanActivate {
       throw new UnauthorizedException('Session token is required');
     }
 
-    const memberId = await validateSession(this.db, token);
+    const session = await validateSessionRecord(this.db, token);
     const req = request as RequestWithSession;
-    req.memberId = memberId;
+    req.memberId = session.memberId;
     req.sessionToken = token;
+    req.sessionProjectId = session.projectId;
 
     return true;
   }

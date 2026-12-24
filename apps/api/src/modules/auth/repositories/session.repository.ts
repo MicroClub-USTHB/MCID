@@ -127,7 +127,11 @@ export class SessionRepository {
     return sessions[0];
   }
 
-  async findActiveByMemberId(memberId: string, tx: DrizzleDB = this.db) {
+  async findActiveByMemberId(
+    memberId: string,
+    projectId?: string | null,
+    tx: DrizzleDB = this.db,
+  ) {
     const now = new Date();
     return tx
       .select({
@@ -144,6 +148,7 @@ export class SessionRepository {
         and(
           eq(schema.sessions.memberId, memberId),
           gt(schema.sessions.expiresAt, now),
+          ...(projectId ? [eq(schema.sessions.projectId, projectId)] : []),
         ),
       )
       .orderBy(desc(schema.sessions.createdAt))

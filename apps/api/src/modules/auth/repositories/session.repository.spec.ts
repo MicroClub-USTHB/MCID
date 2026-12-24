@@ -186,11 +186,50 @@ describe('SessionRepository', () => {
   });
 
   describe('findActiveByMemberId', () => {
+    const collectValues = (node: unknown, seen = new WeakSet<object>()) => {
+      const values: unknown[] = [];
+      const visit = (n: unknown) => {
+        if (!n || typeof n !== 'object' || seen.has(n)) return;
+        seen.add(n);
+        if ('value' in n) values.push((n as { value: unknown }).value);
+        Object.values(n).forEach(visit);
+      };
+      visit(node);
+      return values;
+    };
+
     it('returns the member active sessions', async () => {
       const rows = [{ id: 's1' }, { id: 's2' }];
       const db = buildDb(rows);
       const repo = await buildRepo(db);
       expect(await repo.findActiveByMemberId('mem-1')).toEqual(rows);
+    });
+
+    it('filters by projectId when provided', async () => {
+      const rows = [{ id: 's1', projectId: 'proj-1' }];
+      const db = buildDb(rows);
+      const repo = await buildRepo(db);
+
+      expect(await repo.findActiveByMemberId('mem-1', 'proj-1')).toEqual(rows);
+      const values = collectValues(
+        db.select.mock.results[0].value.where.mock.calls[0][0],
+      );
+      expect(values.filter((v) => typeof v === 'string')).toEqual([
+        'mem-1',
+        'proj-1',
+      ]);
+    });
+
+    it('does not filter by projectId when null', async () => {
+      const rows = [{ id: 's1' }, { id: 's2' }];
+      const db = buildDb(rows);
+      const repo = await buildRepo(db);
+
+      expect(await repo.findActiveByMemberId('mem-1', null)).toEqual(rows);
+      const values = collectValues(
+        db.select.mock.results[0].value.where.mock.calls[0][0],
+      );
+      expect(values.filter((v) => typeof v === 'string')).toEqual(['mem-1']);
     });
   });
 

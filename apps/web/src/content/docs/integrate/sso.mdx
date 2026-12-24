@@ -246,7 +246,8 @@ These read the SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in produ
 <Callout type="note">
   A member can also list and revoke their own sessions with a session token: `GET
   /api/auth/sessions` and `DELETE /api/auth/sessions/{sessionId}`. Those use the Bearer session
-  token, not the SSO cookie.
+  token, not the SSO cookie. A project session token only lists and revokes sessions for that
+  project; an admin session token can see and revoke all of the member's sessions.
 </Callout>
 
 ## Every endpoint at a glance

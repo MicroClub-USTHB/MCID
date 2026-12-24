@@ -8793,7 +8793,7 @@
     },
     "/api/auth/sessions": {
       "get": {
-        "description": "Returns the authenticated member's non-expired sessions, including the client metadata captured when each session was created. Token material is never returned.",
+        "description": "Returns the authenticated member's non-expired sessions, including the client metadata captured when each session was created. A project session token only sees sessions belonging to its project; an admin session sees all of the member's sessions. Token material is never returned.",
         "operationId": "AuthController_listSessions",
         "parameters": [],
         "responses": {
@@ -8805,7 +8805,7 @@
                 }
               }
             },
-            "description": "Active sessions for the current member."
+            "description": "Active sessions visible to the caller."
           },
           "401": {
             "description": "Missing, invalid, or expired session token."
@@ -8827,7 +8827,7 @@
     },
     "/api/auth/sessions/{sessionId}": {
       "delete": {
-        "description": "Immediately revokes one of the current member's sessions. The next request using that token will fail. A session that does not exist or belongs to another member is reported as not found.",
+        "description": "Immediately revokes one of the current member's sessions. The next request using that token will fail. A project session token can only revoke sessions belonging to its project; an admin session can revoke any of the member's sessions. A session that does not exist, belongs to another member, or is outside the caller's project scope is reported as not found.",
         "operationId": "AuthController_revokeSession",
         "parameters": [
           {
@@ -8847,7 +8847,7 @@
             "description": "Missing, invalid, or expired session token."
           },
           "404": {
-            "description": "Session not found for the current member."
+            "description": "Session not found for the current member or outside the caller's project scope."
           },
           "429": {
             "description": "Too many requests - retry after a short delay."
