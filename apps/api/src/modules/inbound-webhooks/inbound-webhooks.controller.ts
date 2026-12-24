@@ -76,7 +76,10 @@ export class InboundWebhooksController {
     @Body() dto: CreateInboundWebhookDto,
     @Req() req: RequestWithUser,
   ) {
-    return this.service.create(dto, this.actor(req));
+    return this.service.create(dto, {
+      kind: 'admin',
+      actorId: this.actor(req),
+    });
   }
 
   @Get()
@@ -204,7 +207,10 @@ export class InboundWebhooksController {
     @Body() dto: UpdateInboundWebhookDto,
     @Req() req: RequestWithUser,
   ) {
-    return this.service.update(id, dto, this.actor(req));
+    return this.service.update(id, dto, {
+      kind: 'admin',
+      actorId: this.actor(req),
+    });
   }
 
   @Get(':id/roles')
@@ -247,7 +253,10 @@ export class InboundWebhooksController {
       'Returned exactly once. Previously issued signatures stop verifying.',
   })
   async rotateSecret(@Param('id') id: string, @Req() req: RequestWithUser) {
-    const signingSecret = await this.service.rotateSecret(id, this.actor(req));
+    const signingSecret = await this.service.rotateSecret(id, {
+      kind: 'admin',
+      actorId: this.actor(req),
+    });
     return { signingSecret };
   }
 
