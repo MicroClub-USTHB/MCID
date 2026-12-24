@@ -817,9 +817,7 @@ export class InboundWebhooksService {
         origin: ctx.origin,
         userAgent: ctx.userAgent,
         fileIds: result.fileIds,
-        ...(link
-          ? { onInsert: (tx) => this.applyIdentityLink(link, tx) }
-          : {}),
+        ...(link ? { onInsert: (tx) => this.applyIdentityLink(link, tx) } : {}),
       })
       .catch(rethrowFileLost);
 
