@@ -10,10 +10,10 @@ These rules hold across the whole MCID API. They cover how errors look, how requ
 Every error is JSON, with the HTTP status in `statusCode`. Most have this shape:
 
 ```json
-{ "message": "Invalid API key", "error": "Unauthorized", "statusCode": 401 }
+{ "statusCode": 401, "error": "Unauthorized", "code": "API_KEY_INVALID", "message": "Invalid API key" }
 ```
 
-`error` names the status and `message` says what to fix. Two variations exist.
+`error` names the status, `code` (when present) gives a stable machine-readable identifier, and `message` says what to fix. Two variations exist.
 
 **Validation errors** list every problem in `message`, as an array of strings. The API refuses a request body or query that has a field it does not know, so a typo is a 400, not something silently ignored:
 

@@ -200,7 +200,7 @@ Requires a valid `X-API-Key` header. Only sessions belonging to the calling proj
 | --- | --- | --- |
 | `200` | Session valid - member + roles. | `ValidateSessionResponseDto` |
 | `400` | Invalid request body (e.g. empty token). |  |
-| `401` | Invalid or expired session token. |  |
+| `401` | Authentication failed. `code` distinguishes API key failures (`API_KEY_REQUIRED`, `API_KEY_INVALID`) from invalid or expired session tokens (`SESSION_INVALID`, `SESSION_EXPIRED`). |  |
 | `429` | Too many validation requests - retry after a short delay. |  |
 
 <SwaggerLink tag="Authentication" operationId="AuthController_validateSession" />
