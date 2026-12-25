@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, writeFile, chmod, symlink, link } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -177,7 +177,68 @@ describe('project create', () => {
     expect(result.stdout).not.toContain('[REDACTED]');
   });
 
-  it('returns the key and a nonzero exit without leaking server error text after creation', async () => {
+  it('masks other secret-like fields while revealing the one-time key in JSON', async () => {
+    const result = await runCli(['project', 'create', '--name', 'Portal', '--json', '--reveal'], {
+      routes: baseRoutes({
+        'POST /admin/projects': () =>
+          json(
+            {
+              apiKey: 'mcid_live_onceonlykey123',
+              project: { ...projectRecord, webhookSecret: 'super-secret-value' },
+            },
+            201,
+          ),
+      }),
+    });
+
+    expect(result.exitCode).toBe(0);
+    const output = JSON.parse(result.stdout) as {
+      apiKey: string;
+      project: { webhookSecret: string };
+    };
+    expect(output.apiKey).toBe('mcid_live_onceonlykey123');
+    expect(output.project.webhookSecret).toContain('[REDACTED]');
+    expect(result.stdout).not.toContain('super-secret-value');
+  });
+
+  it('writes replacement-pattern characters in an API key literally', async () => {
+    const tmp = await mkdtemp(join(tmpdir(), 'mcid-create-dollar-'));
+    const target = join(tmp, '.env');
+    await writeFile(target, 'KEEP=1\nMCID_API_KEY=old\nOTHER=2\n', { mode: 0o600 });
+    const apiKey = 'mcid_live_$&$`$\\key';
+
+    const result = await runCli(
+      ['project', 'create', '--name', 'Portal', '--env-out', target, '--force'],
+      {
+        routes: baseRoutes({
+          'POST /admin/projects': () => json({ apiKey, project: projectRecord }, 201),
+        }),
+      },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(await readFile(target, 'utf8')).toBe(`KEEP=1\nMCID_API_KEY=${apiKey}\nOTHER=2\n`);
+  });
+
+  it('writes --env-out with JSON and retains the one-time key in output', async () => {
+    const tmp = await mkdtemp(join(tmpdir(), 'mcid-json-create-'));
+    const target = join(tmp, '.env');
+    const result = await runCli(
+      ['project', 'create', '--name', 'Portal', '--json', '--reveal', '--env-out', target],
+      {
+        routes: baseRoutes({
+          'POST /admin/projects': () =>
+            json({ apiKey: 'mcid_live_onceonlykey123', project: projectRecord }, 201),
+        }),
+      },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.stdout).apiKey).toBe('mcid_live_onceonlykey123');
+    expect(await readFile(target, 'utf8')).toContain('MCID_API_KEY=mcid_live_onceonlykey123');
+    await expectOwnerOnlyMode(target);
+  });
+
+  it('returns the key and a nonzero exit without printing server error text when setup fails after creation', async () => {
     const secret = 'mcid_live_onceonlykey123';
     const result = await runCli(
       [
@@ -204,18 +265,187 @@ describe('project create', () => {
     );
     expect(result.exitCode).not.toBe(0);
     expect(JSON.parse(result.stdout).apiKey).toBe(secret);
-    expect(result.stderr).toContain('granting server access failed');
+    expect(result.stderr).toContain('granting server access failed for "Micro Club" (HTTP 403)');
     expect(result.stderr).toContain('redirect URI setup failed');
     expect(result.stderr).not.toContain(secret);
+    expect(result.stderr).not.toContain('unexpected sensitive value');
   });
 
-  it('prints the JSON key before refusing to overwrite an existing --env-out file', async () => {
-    const tmp = await mkdtemp(join(tmpdir(), 'mcid-create-'));
+  it('rejects an existing key before sending the create request', async () => {
+    const tmp = await mkdtemp(join(tmpdir(), 'mcid-preflight-'));
     const target = join(tmp, '.env');
-    await writeFile(target, 'MCID_API_KEY=existing\n', 'utf8');
+    await writeFile(target, 'MCID_API_KEY=old\n', { mode: 0o600 });
+    const result = await runCli(['project', 'create', '--name', 'Portal', '--env-out', target], {
+      routes: baseRoutes({
+        'POST /admin/projects': () =>
+          json({ apiKey: 'mcid_live_onceonlykey123', project: projectRecord }, 201),
+      }),
+    });
+    expect(result.exitCode).not.toBe(0);
+    expect(result.requests.some((r) => r.method === 'POST')).toBe(false);
+    expect(await readFile(target, 'utf8')).toBe('MCID_API_KEY=old\n');
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'rejects an insecure or symlinked env file before creating a project',
+    async () => {
+      const tmp = await mkdtemp(join(tmpdir(), 'mcid-preflight-'));
+      const target = join(tmp, '.env');
+      await writeFile(target, 'OTHER=value\n', { mode: 0o600 });
+      await chmod(target, 0o644);
+      const insecure = await runCli(['project', 'create', '--name', 'Portal', '--env-out', target]);
+      expect(insecure.exitCode).not.toBe(0);
+      expect(insecure.stderr).toContain(`hint: run chmod 600 ${target}`);
+      expect(insecure.requests.some((r) => r.method === 'POST')).toBe(false);
+      const link = join(tmp, 'link');
+      await symlink(target, link);
+      const linked = await runCli(['project', 'create', '--name', 'Portal', '--env-out', link]);
+      expect(linked.exitCode).not.toBe(0);
+      expect(linked.requests.some((r) => r.method === 'POST')).toBe(false);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'rejects a hard-linked env file before creation',
+    async () => {
+      const tmp = await mkdtemp(join(tmpdir(), 'mcid-hardlink-'));
+      const target = join(tmp, '.env');
+      const other = join(tmp, 'other');
+      await writeFile(target, 'OTHER=value\n', { mode: 0o600 });
+      await link(target, other);
+      const result = await runCli(['project', 'create', '--name', 'Portal', '--env-out', target], {
+        routes: baseRoutes({
+          'POST /admin/projects': () =>
+            json({ apiKey: 'one-time-key', project: projectRecord }, 201),
+        }),
+      });
+      expect(result.exitCode).not.toBe(0);
+      expect(result.requests.some((r) => r.method === 'POST')).toBe(false);
+      expect(await readFile(other, 'utf8')).toBe('OTHER=value\n');
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')('rejects a hard link added after preflight', async () => {
+    const tmp = await mkdtemp(join(tmpdir(), 'mcid-hardlink-race-'));
+    const target = join(tmp, '.env');
+    const other = join(tmp, 'other');
+    await writeFile(target, 'OTHER=value\n', { mode: 0o600 });
 
     const result = await runCli(
       ['project', 'create', '--name', 'Portal', '--json', '--reveal', '--env-out', target],
+      {
+        routes: baseRoutes({
+          'POST /admin/projects': async () => {
+            await link(target, other);
+            return json({ apiKey: 'one-time-key', project: projectRecord }, 201);
+          },
+        }),
+      },
+    );
+    expect(result.exitCode).not.toBe(0);
+    expect(JSON.parse(result.stdout).apiKey).toBe('one-time-key');
+    expect(await readFile(other, 'utf8')).toBe('OTHER=value\n');
+  });
+
+  it('returns the key and fails if the env destination appears after preflight', async () => {
+    const tmp = await mkdtemp(join(tmpdir(), 'mcid-race-'));
+    const target = join(tmp, '.env');
+    const result = await runCli(
+      ['project', 'create', '--name', 'Portal', '--json', '--reveal', '--env-out', target],
+      {
+        routes: baseRoutes({
+          'POST /admin/projects': async () => {
+            await writeFile(target, 'RACE=do-not-overwrite\n', { mode: 0o600 });
+            return json({ apiKey: 'mcid_live_onceonlykey123', project: projectRecord }, 201);
+          },
+        }),
+      },
+    );
+    expect(result.exitCode).not.toBe(0);
+    expect(JSON.parse(result.stdout).apiKey).toBe('mcid_live_onceonlykey123');
+    expect(result.stderr).not.toContain('mcid_live_onceonlykey123');
+    expect(await readFile(target, 'utf8')).toBe('RACE=do-not-overwrite\n');
+  });
+
+  it('refuses to overwrite a changed existing file and still returns the new key', async () => {
+    const tmp = await mkdtemp(join(tmpdir(), 'mcid-change-'));
+    const target = join(tmp, '.env');
+    await writeFile(target, 'OTHER=old\n', { mode: 0o600 });
+    const result = await runCli(
+      ['project', 'create', '--name', 'Portal', '--json', '--reveal', '--env-out', target],
+      {
+        routes: baseRoutes({
+          'POST /admin/projects': async () => {
+            await writeFile(target, 'OTHER=changed\n', { mode: 0o600 });
+            return json({ apiKey: 'mcid_live_onceonlykey123', project: projectRecord }, 201);
+          },
+        }),
+      },
+    );
+    expect(result.exitCode).not.toBe(0);
+    expect(JSON.parse(result.stdout).apiKey).toBe('mcid_live_onceonlykey123');
+    expect(result.stderr).toContain('Project was created');
+    expect(await readFile(target, 'utf8')).toBe('OTHER=changed\n');
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'leaves the existing env file intact when saving fails',
+    async () => {
+      const tmp = await mkdtemp(join(tmpdir(), 'mcid-writefail-'));
+      const target = join(tmp, '.env');
+      await writeFile(target, 'OTHER=value\nMCID_API_KEY=old\n', { mode: 0o600 });
+      let result;
+      try {
+        result = await runCli(
+          [
+            'project',
+            'create',
+            '--name',
+            'Portal',
+            '--json',
+            '--reveal',
+            '--env-out',
+            target,
+            '--force',
+          ],
+          {
+            routes: baseRoutes({
+              'POST /admin/projects': async () => {
+                // Directory becomes unwritable, so creating the replacement
+                // file fails; the original must survive untouched.
+                await chmod(tmp, 0o555);
+                return json({ apiKey: 'mcid_live_onceonlykey123', project: projectRecord }, 201);
+              },
+            }),
+          },
+        );
+      } finally {
+        await chmod(tmp, 0o755);
+      }
+      expect(result.exitCode).not.toBe(0);
+      expect(JSON.parse(result.stdout).apiKey).toBe('mcid_live_onceonlykey123');
+      expect(result.stderr).toContain('environment file could not be saved');
+      expect(await readFile(target, 'utf8')).toBe('OTHER=value\nMCID_API_KEY=old\n');
+      expect(await readdir(tmp)).toEqual(['.env']);
+    },
+  );
+
+  it('updates an existing private env file when --force is specified', async () => {
+    const tmp = await mkdtemp(join(tmpdir(), 'mcid-force-'));
+    const target = join(tmp, '.env');
+    await writeFile(target, 'OTHER=value\nMCID_API_KEY=old\n', { mode: 0o600 });
+    const result = await runCli(
+      [
+        'project',
+        'create',
+        '--name',
+        'Portal',
+        '--json',
+        '--reveal',
+        '--env-out',
+        target,
+        '--force',
+      ],
       {
         routes: baseRoutes({
           'POST /admin/projects': () =>
@@ -223,10 +453,11 @@ describe('project create', () => {
         }),
       },
     );
-
-    expect(result.exitCode).not.toBe(0);
-    expect(JSON.parse(result.stdout).apiKey).toBe('mcid_live_onceonlykey123');
-    expect(result.stderr).toContain('--force');
+    expect(result.exitCode).toBe(0);
+    expect(await readFile(target, 'utf8')).toBe(
+      'OTHER=value\nMCID_API_KEY=mcid_live_onceonlykey123\n',
+    );
+    await expectOwnerOnlyMode(target);
   });
 
   it('grants the listed servers with every scope by default', async () => {

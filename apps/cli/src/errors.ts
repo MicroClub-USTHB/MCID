@@ -19,6 +19,8 @@ export class CliError extends Error {
   constructor(
     message: string,
     readonly exitCode: ExitCode,
+    /** HTTP status behind this error, when MCID responded. Not a secret. */
+    readonly status?: number,
   ) {
     super(message);
     this.name = 'CliError';

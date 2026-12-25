@@ -1,26 +1,139 @@
 /* eslint-disable no-control-regex */
-import { access, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { constants } from 'node:fs';
+import { link, lstat, open, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { CliError, ExitCode } from '../errors.js';
 import { colors } from './tui.js';
+
+/** The remedy for a POSIX mode refusal, e.g. an existing `0644` `.env`. */
+export function chmodHint(path: string): string {
+  // Quote paths a shell would split or expand, so the hint stays copy-pasteable.
+  const shown = /^[^\s'"$`\\&|;*?~<>()[\]{}]+$/.test(path)
+    ? path
+    : `'${path.replace(/'/g, `'\\''`)}'`;
+  return `hint: run chmod 600 ${shown}`;
+}
+
+/**
+ * Writes `content` to a private (0600) temp file in the destination's own
+ * directory, syncs it, then installs it: `rename` over an existing file, or
+ * a no-clobber `link` when the destination must not exist yet. A failure
+ * before installation leaves the previous destination untouched; the temp
+ * file is removed on every failure path.
+ *
+ * `verify`, when given, runs after the temp file is complete and just
+ * before installation, so callers can recheck that the destination is
+ * still the file they validated.
+ */
+export async function writeFileAtomically(
+  path: string,
+  content: string,
+  options: { exists: boolean; verify?: () => Promise<void> },
+): Promise<void> {
+  const dir = dirname(path);
+  const tmp = join(dir, `.${basename(path)}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`);
+  let installed = false;
+  try {
+    const handle = await open(
+      tmp,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
+      0o600,
+    );
+    try {
+      if (process.platform !== 'win32') await handle.chmod(0o600);
+      const bytes = Buffer.from(content, 'utf8');
+      for (let offset = 0; offset < bytes.length;) {
+        const result = await handle.write(bytes, offset, bytes.length - offset, offset);
+        if (result.bytesWritten === 0) throw new Error(`Could not write "${path}"`);
+        offset += result.bytesWritten;
+      }
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await options.verify?.();
+    if (options.exists) {
+      await rename(tmp, path);
+    } else {
+      try {
+        // link() is atomic and fails rather than clobbering a destination
+        // that appeared while the temp file was being written.
+        await link(tmp, path);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+          throw new CliError(
+            `"${path}" appeared while saving; refusing to overwrite it`,
+            ExitCode.Rejected,
+          );
+        }
+        throw error;
+      }
+      await rm(tmp, { force: true });
+    }
+    installed = true;
+  } finally {
+    if (!installed) await rm(tmp, { force: true }).catch(() => undefined);
+  }
+}
 
 /**
  * Writes an exported report owner-only (0600) and refuses to clobber an
  * existing file unless --force was passed.
  */
 export async function writeExportFile(path: string, content: string, force = false): Promise<void> {
-  if (!force) {
-    try {
-      await access(path);
+  try {
+    // Exclusive creation prevents clobbering a path that appears concurrently.
+    await writeFile(path, content, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    if (!force) {
       throw new CliError(
         `"${path}" already exists; pass --force to overwrite it`,
         ExitCode.Rejected,
       );
-    } catch (error) {
-      if (error instanceof CliError) throw error;
-      // ENOENT: the file does not exist yet, so writing is safe.
     }
   }
-  await writeFile(path, content, { encoding: 'utf8', mode: 0o600 });
+
+  const before = await lstat(path);
+  if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1) {
+    throw new CliError(
+      'Export destination must be a regular file without hard links',
+      ExitCode.Rejected,
+    );
+  }
+  if (process.platform !== 'win32' && (before.mode & 0o777) !== 0o600) {
+    throw new CliError(
+      `Export destination is not private (mode 0600)\n  ${chmodHint(path)}`,
+      ExitCode.Rejected,
+    );
+  }
+  await writeFileAtomically(path, content, {
+    exists: true,
+    verify: async () => {
+      const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      try {
+        const current = await handle.stat();
+        if (
+          !current.isFile() ||
+          current.nlink !== 1 ||
+          current.ino !== before.ino ||
+          current.dev !== before.dev
+        ) {
+          throw new CliError('Export destination changed during writing', ExitCode.Rejected);
+        }
+        if (process.platform !== 'win32' && (current.mode & 0o777) !== 0o600) {
+          throw new CliError(
+            `Export destination is not private (mode 0600)\n  ${chmodHint(path)}`,
+            ExitCode.Rejected,
+          );
+        }
+      } finally {
+        await handle.close();
+      }
+    },
+  });
 }
 
 export type OutputFormat = 'table' | 'json' | 'csv' | 'quiet';
@@ -197,17 +310,17 @@ export function printQuiet(ids: string[]): void {
   }
 }
 
-export function printJson(data: unknown, reveal = false): void {
+export function printJson(data: unknown, reveal = false, keepKeys: readonly string[] = []): void {
   if (!reveal && data && typeof data === 'object') {
     const clone = JSON.parse(JSON.stringify(data));
-    maskSecrets(clone);
+    maskSecrets(clone, new Set(keepKeys.map((key) => key.toLowerCase())));
     process.stdout.write(JSON.stringify(clone, null, 2) + '\n');
   } else {
     process.stdout.write(JSON.stringify(data, null, 2) + '\n');
   }
 }
 
-function maskSecrets(obj: unknown): void {
+function maskSecrets(obj: unknown, keep: ReadonlySet<string> = new Set()): void {
   if (!obj || typeof obj !== 'object') return;
   if (Array.isArray(obj)) {
     for (const item of obj) maskSecrets(item);
@@ -215,10 +328,12 @@ function maskSecrets(obj: unknown): void {
   }
   const rec = obj as Record<string, unknown>;
   for (const [k, v] of Object.entries(rec)) {
+    if (keep.has(k.toLowerCase())) continue;
     // Only credential-shaped names are secret. A bare `key` is a public
     // identifier in the access catalog and permission DTOs, so it stays.
     const name = k.toLowerCase().replace(/[_-]/g, '');
     if (typeof v === 'object' && v !== null) {
+      // The keep-list only applies to top-level fields; nested credentials stay masked.
       maskSecrets(v);
     } else if (
       (name === 'apikey' ||
