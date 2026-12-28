@@ -1,4 +1,4 @@
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -151,8 +151,21 @@ describe('project access grant', () => {
 });
 
 describe('project create', () => {
-  it('always includes the full API key in --json output (it is shown once, never again)', async () => {
+  it('rejects JSON without --reveal before creating a project', async () => {
     const result = await runCli(['project', 'create', '--name', 'Portal', '--json'], {
+      routes: baseRoutes({
+        'POST /admin/projects': () =>
+          json({ apiKey: 'mcid_live_onceonlykey123', project: projectRecord }, 201),
+      }),
+    });
+    expect(result.exitCode).toBe(64);
+    expect(result.stderr).toContain('--reveal');
+    expect(result.stdout).not.toContain('mcid_live_onceonlykey123');
+    expect(result.requests.some((r) => r.method === 'POST')).toBe(false);
+  });
+
+  it('includes the one-time API key in JSON when --reveal is explicit', async () => {
+    const result = await runCli(['project', 'create', '--name', 'Portal', '--json', '--reveal'], {
       routes: baseRoutes({
         'POST /admin/projects': () =>
           json({ apiKey: 'mcid_live_onceonlykey123', project: projectRecord }, 201),
@@ -164,9 +177,61 @@ describe('project create', () => {
     expect(result.stdout).not.toContain('[REDACTED]');
   });
 
+  it('returns the key and a nonzero exit without leaking server error text after creation', async () => {
+    const secret = 'mcid_live_onceonlykey123';
+    const result = await runCli(
+      [
+        'project',
+        'create',
+        '--name',
+        'Portal',
+        '--json',
+        '--reveal',
+        '--server',
+        'Micro Club',
+        '--redirect-uri',
+        'https://example.org/callback',
+      ],
+      {
+        routes: baseRoutes({
+          'POST /admin/projects': () => json({ apiKey: secret, project: projectRecord }, 201),
+          [`PUT /admin/projects/${PROJECT_ID}/servers/${MAIN_SERVER_ID}`]: () =>
+            json({ message: `unexpected sensitive value ${secret}` }, 403),
+          [`PATCH /admin/projects/${PROJECT_ID}/redirect-uri`]: () =>
+            json({ message: `unexpected sensitive value ${secret}` }, 400),
+        }),
+      },
+    );
+    expect(result.exitCode).not.toBe(0);
+    expect(JSON.parse(result.stdout).apiKey).toBe(secret);
+    expect(result.stderr).toContain('granting server access failed');
+    expect(result.stderr).toContain('redirect URI setup failed');
+    expect(result.stderr).not.toContain(secret);
+  });
+
+  it('prints the JSON key before refusing to overwrite an existing --env-out file', async () => {
+    const tmp = await mkdtemp(join(tmpdir(), 'mcid-create-'));
+    const target = join(tmp, '.env');
+    await writeFile(target, 'MCID_API_KEY=existing\n', 'utf8');
+
+    const result = await runCli(
+      ['project', 'create', '--name', 'Portal', '--json', '--reveal', '--env-out', target],
+      {
+        routes: baseRoutes({
+          'POST /admin/projects': () =>
+            json({ apiKey: 'mcid_live_onceonlykey123', project: projectRecord }, 201),
+        }),
+      },
+    );
+
+    expect(result.exitCode).not.toBe(0);
+    expect(JSON.parse(result.stdout).apiKey).toBe('mcid_live_onceonlykey123');
+    expect(result.stderr).toContain('--force');
+  });
+
   it('grants the listed servers with every scope by default', async () => {
     const result = await runCli(
-      ['project', 'create', '--name', 'Portal', '--server', 'Micro Club', '--json'],
+      ['project', 'create', '--name', 'Portal', '--server', 'Micro Club', '--json', '--reveal'],
       {
         routes: baseRoutes({
           'POST /admin/projects': () =>

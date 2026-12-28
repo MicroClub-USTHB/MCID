@@ -91,7 +91,7 @@ Browsers may call the API from another origin when it allows that origin. The AP
 
 - methods `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`
 - headers `Content-Type`, `Authorization`, `Accept` and `X-API-Key`
-- credentials, so the `mcid_sso` cookie can travel
+- credentials, so the SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in production) can travel
 
 Which origins are allowed depends on the environment. In development every origin is accepted. Otherwise the API allows `localhost` and `127.0.0.1` on any port, plus the origins an operator lists in `CORS_ORIGINS`, separated by commas. Ask an admin to add the origin of your browser app, and remember the browser app never holds the project API key.
 

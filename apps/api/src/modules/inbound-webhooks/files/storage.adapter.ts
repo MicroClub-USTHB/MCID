@@ -4,7 +4,7 @@ export const STORAGE_ADAPTER = Symbol('STORAGE_ADAPTER');
 
 /**
  * Where uploaded files live. The rest of the module knows only this, so the
- * backend (S3 or MinIO today) can change without touching the upload flow.
+ * backend (S3 or RustFS today) can change without touching the upload flow.
  */
 export interface StorageAdapter {
   /** Throws a 503 when the backend is not configured, before any work is done. */

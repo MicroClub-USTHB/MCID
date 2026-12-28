@@ -4,6 +4,7 @@ import {
   extractBearerToken,
   extractApiKey,
   validateSession,
+  validateSessionRecord,
 } from './auth.util';
 import { hashSessionToken } from './session-token.util';
 
@@ -127,6 +128,30 @@ describe('validateSession', () => {
 
     const json = JSON.stringify(collectValues(db.where.mock.calls[0][0]));
     expect(json).toContain('is null');
+  });
+
+  it('returns memberId and projectId from validateSessionRecord', async () => {
+    const future = new Date(Date.now() + 1_000_000);
+    const db = buildMockDb([
+      { memberId: 'user-1', projectId: 'proj-1', expiresAt: future },
+    ]);
+    await expect(
+      validateSessionRecord(db as any, 'valid-token'),
+    ).resolves.toEqual({
+      memberId: 'user-1',
+      projectId: 'proj-1',
+    });
+  });
+
+  it('normalizes missing projectId to null in validateSessionRecord', async () => {
+    const future = new Date(Date.now() + 1_000_000);
+    const db = buildMockDb([{ memberId: 'user-1', expiresAt: future }]);
+    await expect(
+      validateSessionRecord(db as any, 'valid-token'),
+    ).resolves.toEqual({
+      memberId: 'user-1',
+      projectId: null,
+    });
   });
 
   it('throws UnauthorizedException when session is not found', async () => {

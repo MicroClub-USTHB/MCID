@@ -45,6 +45,7 @@ const draftRow = (overrides: Record<string, unknown> = {}) => ({
 
 describe('InboundWebhooksService drafts', () => {
   let repository: Record<string, jest.Mock>;
+  let identities: { assertLinkable: jest.Mock; link: jest.Mock };
   let service: InboundWebhooksService;
   const ctx = { projectId: PROJECT, rawBody: Buffer.alloc(0) };
 
@@ -76,6 +77,10 @@ describe('InboundWebhooksService drafts', () => {
         .fn()
         .mockResolvedValue({ id: 'sub-1', receivedAt: new Date(NOW) }),
     };
+    identities = {
+      assertLinkable: jest.fn().mockResolvedValue('octocat'),
+      link: jest.fn().mockResolvedValue(undefined),
+    };
     service = new InboundWebhooksService(
       repository as never,
       { insert: jest.fn().mockResolvedValue(undefined) } as never,
@@ -90,8 +95,8 @@ describe('InboundWebhooksService drafts', () => {
             ? ttlHours
             : fallback,
       } as never,
+      identities as never,
       {} as never,
-      { assertLinkable: jest.fn(), link: jest.fn() } as never,
     );
   };
 
@@ -340,6 +345,49 @@ describe('InboundWebhooksService drafts', () => {
       repository.insertSubmission.mockRejectedValue(new Error('db down'));
       await expect(service.submitDraft(WEBHOOK, DRAFT, ctx)).rejects.toThrow(
         'db down',
+      );
+    });
+
+    it('links the identity inside the insertSubmission transaction', async () => {
+      const fakeTx = { tx: true };
+      repository.findByIdWithSecret.mockResolvedValue({
+        id: WEBHOOK,
+        projectId: PROJECT,
+        isActive: true,
+        acceptedOrigins: [],
+        requireSignature: false,
+        rejectUnknownFields: true,
+        signingSecretEnc: 'unused',
+        identityMapping: {
+          provider: 'github',
+          memberIdField: 'identity.name',
+          handleField: 'identity.name',
+        },
+        schema: STEPPED,
+      });
+      repository.findDraft.mockResolvedValue(
+        draftRow({ data: { identity: { name: 'Ada', wantsMentor: false } } }),
+      );
+      repository.insertSubmission.mockImplementation(
+        async (data: { onInsert?: (tx: unknown) => Promise<void> }) => {
+          if (data.onInsert) await data.onInsert(fakeTx);
+          return { id: 'sub-1', receivedAt: new Date(NOW) };
+        },
+      );
+      identities.link.mockRejectedValueOnce(
+        new ConflictException(
+          'This github account is already linked to another member',
+        ),
+      );
+
+      await expect(service.submitDraft(WEBHOOK, DRAFT, ctx)).rejects.toThrow(
+        ConflictException,
+      );
+      expect(identities.link).toHaveBeenCalledWith(
+        'Ada',
+        'github',
+        'octocat',
+        fakeTx,
       );
     });
   });

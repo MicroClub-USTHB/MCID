@@ -30,6 +30,7 @@ for its interactive terminal UI widgets.
 - `audit`: Query and stream (`--follow`) admin action audit logs.
 - `stats`: Member growth trends (with ASCII sparklines), role distribution, and cross-server overlap.
 - `settings`: View effective system configuration, patch editable knobs, and reset to defaults.
+- `keys`: List token signing keys and withdraw one (root only).
 - `dev`: Developer testing utilities: test project SSO flows end to end (`dev sso`), validate/refresh tokens, and test permissions.
 - `doctor`: Run diagnostic checks on Node runtime, config permissions, keychain access, API connectivity, and active session.
 - `completion`: Generate shell auto-completion for bash, zsh, and fish.
@@ -37,7 +38,7 @@ for its interactive terminal UI widgets.
 
 ## Conventions
 
-- Singular nouns: `project`, `server`, `member`, `role`, `access`, `webhook`, `sync`, `audit`, `stats`, `settings`, `dev`.
+- Singular nouns: `project`, `server`, `member`, `role`, `access`, `webhook`, `sync`, `audit`, `stats`, `settings`, `keys`, `dev`.
 - Standard verbs: `list` (alias `ls`), `get`, `create`, `update`, `delete` (alias `rm`).
 - Every command supports `--json`, `-q, --quiet`, and `-o, --output table|json|csv`.
 - Non-interactive safety: Destructive actions require confirmation or `--yes`. In non-TTY environments without `--yes`, commands exit with code 64 (Usage).

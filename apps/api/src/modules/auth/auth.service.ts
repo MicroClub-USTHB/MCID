@@ -305,7 +305,8 @@ export class AuthService {
 
   /**
    * SSO-aware authorize: the caller already has a valid global SSO session
-   * (`mcid_sso` cookie → memberId), so we skip the Discord OAuth bounce and
+   * (SSO cookie: `mcid_sso` in development, `__Host-mcid_sso` in production),
+   * so we skip the Discord OAuth bounce and
    * jump straight to the project-access checks + callback-code issuance.
    *
    * Reuses the same validations as `authorize()` for the project/redirect/

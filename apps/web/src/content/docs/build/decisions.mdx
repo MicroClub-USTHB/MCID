@@ -135,6 +135,16 @@ This is a short log of why MCID is the way it is. Each entry gives the context, 
 
 **Links.** Design: `docs/superpowers/specs/2026-10-07-admin-permissions-design.md`. [PR #198](https://github.com/MicroClub-USTHB/MCID/pull/198), [PR #199](https://github.com/MicroClub-USTHB/MCID/pull/199). Follow-up issues: [#193](https://github.com/MicroClub-USTHB/MCID/issues/193), [#194](https://github.com/MicroClub-USTHB/MCID/issues/194), [#195](https://github.com/MicroClub-USTHB/MCID/issues/195) and [#196](https://github.com/MicroClub-USTHB/MCID/issues/196).
 
+## Tokens are signed with weekly ES256 keys sealed under one master key
+
+**Context.** The move to standard tokens ([#306](https://github.com/MicroClub-USTHB/MCID/issues/306)) needs tokens that a project checks with MCID's public keys, without calling MCID on every request. That needs signing keys, a way to publish them, and a way to change them without breaking anyone.
+
+**Decision.** Keys are ES256 (P-256): small signatures that every JWT library supports. Each key signs for a week. The next key is published a day before it signs and the old one stays published a day after, so a cached key set is always enough. Private keys are stored in Postgres, encrypted with AES-256-GCM under `SIGNING_MASTER_KEY` with the key ID as additional data, and only `KeysService` opens them. A timer runs the schedule, as the other periodic jobs do, and a Postgres advisory lock stops two instances from creating two keys. The discovery document lists only what MCID serves, so it grows as the OAuth endpoints arrive. A root admin can withdraw a key at once.
+
+**Consequences.** Losing `SIGNING_MASTER_KEY` means withdrawing every key and starting over, and tokens signed before stop verifying. The `master_key_id` column leaves room to rotate the master key later, and the sealing can move to a cloud key service without changing callers. Drizzle cannot run down migrations, so the undo for this table is a file in `migrations/down/`, applied by hand and kept out of the folder the boot runs. Withdrawal is an API call for now; the `mcid-cli` command follows separately.
+
+**Links.** [Issue #310](https://github.com/MicroClub-USTHB/MCID/issues/310).
+
 ## Add a decision
 
 When you make a choice that a future reader would want to reverse without knowing why, add an entry at the bottom with the same four parts: context, decision, consequences, links to the pull request or issue. Keep it to a few sentences.

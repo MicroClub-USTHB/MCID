@@ -30,6 +30,7 @@ import { InboundWebhooksModule } from './modules/inbound-webhooks/inbound-webhoo
 import { ProjectRolesModule } from './modules/project-roles/project-roles.module';
 import { IdempotencyModule } from './modules/idempotency/idempotency.module';
 import { ProjectScheduledEventsModule } from './modules/project-scheduled-events/project-scheduled-events.module';
+import { KeysModule } from './modules/keys/keys.module';
 import { MethodNotAllowedMiddleware } from './common/middleware/method-not-allowed.middleware';
 import { AuditLoggingMiddleware } from './modules/audit/middleware/audit-logging.middleware';
 
@@ -69,6 +70,7 @@ import { AuditLoggingMiddleware } from './modules/audit/middleware/audit-logging
     ProjectRolesModule,
     IdempotencyModule,
     ProjectScheduledEventsModule,
+    KeysModule,
   ],
   controllers: [AppController],
   providers: [

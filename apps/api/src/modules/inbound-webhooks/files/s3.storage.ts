@@ -9,7 +9,7 @@ import {
 import type { Readable } from 'stream';
 import type { StorageAdapter } from './storage.adapter';
 
-/** S3 or any S3-compatible store (MinIO in development). */
+/** S3 or any S3-compatible store (RustFS in development). */
 @Injectable()
 export class S3StorageAdapter implements StorageAdapter {
   private client?: S3Client;
@@ -68,7 +68,7 @@ export class S3StorageAdapter implements StorageAdapter {
     this.client = new S3Client({
       region: this.configService.get<string>('S3_REGION') || 'us-east-1',
       endpoint,
-      // MinIO and most self-hosted stores serve buckets by path, not subdomain
+      // RustFS and most self-hosted stores serve buckets by path, not subdomain
       forcePathStyle: endpoint !== undefined,
       credentials: { accessKeyId, secretAccessKey },
     });

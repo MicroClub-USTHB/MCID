@@ -294,14 +294,19 @@ export const COMMAND_EXAMPLES: Record<string, readonly string[]> = {
     'mcid-cli dev token validate $TOKEN --api-key $MCID_API_KEY',
   ],
   'dev token refresh': [
-    'mcid-cli dev token refresh $REFRESH_TOKEN --token $TOKEN',
-    'mcid-cli dev token refresh $REFRESH_TOKEN --token $TOKEN --json',
+    'mcid-cli dev token refresh $REFRESH_TOKEN --token $TOKEN --reveal',
+    'mcid-cli dev token refresh $REFRESH_TOKEN --token $TOKEN --json --reveal',
   ],
   'dev check': [
     'mcid-cli dev check @alice projects.read',
     'mcid-cli dev check @alice projects.read members.read --server "Micro Club"',
   ],
   'dev env': ['mcid-cli dev env --project portal', 'mcid-cli dev env --project portal --file .env'],
+  'keys list': ['mcid-cli keys list', 'mcid-cli keys list --json'],
+  'keys withdraw': [
+    'mcid-cli keys withdraw oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U',
+    'mcid-cli keys withdraw oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U --yes',
+  ],
 };
 
 /** Visible commands with no subcommands, with their space-joined path from the root. */

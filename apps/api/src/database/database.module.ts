@@ -4,10 +4,16 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import * as schema from './entities';
 import { DatabaseInitService } from './database-init.service';
-import { DRIZZLE, DATABASE_POOL, DrizzleDB } from './database.constants';
+import {
+  DRIZZLE,
+  DATABASE_POOL,
+  DrizzleDB,
+  DrizzleTx,
+  DrizzleExecutor,
+} from './database.constants';
 
 export { DRIZZLE, DATABASE_POOL };
-export type { DrizzleDB };
+export type { DrizzleDB, DrizzleTx, DrizzleExecutor };
 
 class DatabasePoolCleanupService implements OnModuleDestroy {
   constructor(@Inject(DATABASE_POOL) private readonly pool: Pool) {}

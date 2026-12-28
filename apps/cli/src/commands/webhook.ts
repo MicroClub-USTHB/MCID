@@ -404,16 +404,15 @@ export function registerWebhookCommand(program: Command): void {
       } else {
         submissions.push(...(await fetchPage(limit, (page - 1) * limit)));
       }
-      const rows = submissions.map(flattenSubmission);
-
       if (outFormat === 'quiet') {
-        printQuiet(rows.map((row) => String(row.id)));
+        printQuiet(submissions.map((row) => String(row.id)));
         return;
       }
       if (outFormat === 'json') {
-        printJson(rows);
+        printJson(submissions);
         return;
       }
+      const rows = submissions.map(flattenSubmission);
       if (outFormat === 'csv') {
         const cols = options.columns ? options.columns.split(',') : undefined;
         process.stdout.write(toCsv(rows, cols));
@@ -514,10 +513,15 @@ export function registerWebhookCommand(program: Command): void {
         },
       ) => {
         try {
+          const format = options.output || 'csv';
+          if (format !== 'csv' && format !== 'json') {
+            throw new CliError('--output must be csv or json', ExitCode.Usage);
+          }
           const client = await getClient(options.profile);
           const resolved = await resolveWebhook(client, webhookArg);
           const pageSize = 200;
           const rows: Record<string, unknown>[] = [];
+          let reachedSafetyLimit = false;
           for (let offset = 0; offset < pageSize * 100; offset += pageSize) {
             const raw = await client.get(
               `/inbound-webhooks/${resolved.id}/submissions?limit=${pageSize}&offset=${offset}`,
@@ -531,10 +535,16 @@ export function registerWebhookCommand(program: Command): void {
             if (page.length < pageSize || (total !== undefined && rows.length >= total)) {
               break;
             }
+            if (offset + pageSize >= pageSize * 100) reachedSafetyLimit = true;
+          }
+          if (reachedSafetyLimit) {
+            throw new CliError(
+              'Export would be incomplete: the 20,000 submission safety limit was reached',
+              ExitCode.Rejected,
+            );
           }
 
           const flattened = rows.map(flattenSubmission);
-          const format = options.output || 'csv';
           const content = format === 'json' ? JSON.stringify(flattened, null, 2) : toCsv(flattened);
           const target =
             options.file ||

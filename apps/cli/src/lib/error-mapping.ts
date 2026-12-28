@@ -45,8 +45,10 @@ export function mapApiError(
 
   if (status === 404) {
     const target = id ? `${resource} "${id}"` : resource;
+    // Signing keys are listed by `keys list`, not by a command named after the resource.
+    const group = resource === 'signing key' ? 'keys' : resource;
     return new CliError(
-      `Not found: ${target}${detail ? ` (${detail})` : ''}\n  hint: verify the identifier or run \`mcid-cli ${resource} list\``,
+      `Not found: ${target}${detail ? ` (${detail})` : ''}\n  hint: verify the identifier or run \`mcid-cli ${group} list\``,
       ExitCode.NotFound,
     );
   }
