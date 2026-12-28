@@ -71,6 +71,29 @@ describe('IdentitiesService', () => {
     await expect(service.link('m1', 'github', 'octo')).resolves.toBeDefined();
   });
 
+  it('maps a provider+handle unique violation to ConflictException', async () => {
+    repository.upsert.mockRejectedValueOnce({
+      cause: {
+        code: '23505',
+        constraint: 'uq_member_identities_provider_handle',
+      },
+    });
+    await expect(service.link('m1', 'github', 'octo')).rejects.toThrow(
+      new ConflictException(
+        'This github account is already linked to another member',
+      ),
+    );
+  });
+
+  it('rethrows unrelated unique violations', async () => {
+    const error = {
+      code: '23505',
+      constraint: 'uq_member_identities_member_provider',
+    };
+    repository.upsert.mockRejectedValueOnce(error);
+    await expect(service.link('m1', 'github', 'octo')).rejects.toBe(error);
+  });
+
   it('unlink throws when nothing was linked', async () => {
     repository.remove.mockResolvedValue(false);
     await expect(service.unlink('m1', 'github')).rejects.toBeInstanceOf(
