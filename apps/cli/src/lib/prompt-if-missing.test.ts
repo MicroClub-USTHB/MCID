@@ -118,9 +118,10 @@ describe('promptIfMissing', () => {
     expect(input).not.toHaveBeenCalled();
   });
 
-  it('does not prompt when only one choice exists', async () => {
+  it('shows the picker even when only one choice exists', async () => {
     setTty(true);
     const { select, deps } = fakeDeps();
+    select.mockResolvedValueOnce('p1');
     await expect(
       promptIfMissing({
         value: undefined,
@@ -130,7 +131,10 @@ describe('promptIfMissing', () => {
         deps,
       }),
     ).resolves.toBe('p1');
-    expect(select).not.toHaveBeenCalled();
+    expect(select).toHaveBeenCalledWith({
+      message: 'Project',
+      choices: [{ name: 'Portal', value: 'p1' }],
+    });
   });
 
   it('fails when there are no choices to pick from', async () => {

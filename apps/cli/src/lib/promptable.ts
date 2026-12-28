@@ -24,6 +24,8 @@ const NEVER_PROMPT = new Set([
   'profile',
   'apikey',
   'api-key',
+  // State-changing configuration commands need explicit values.
+  'base-url',
   // Permission/grant and role-delta lists are machine values, not resources
   // worth picking interactively. Keep them Commander-required.
   'roles',

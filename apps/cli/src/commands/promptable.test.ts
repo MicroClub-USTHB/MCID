@@ -27,19 +27,20 @@ afterEach(() => {
 });
 
 describe('promptable required arguments on a TTY', () => {
-  it('fills a missing required option from the prompt', async () => {
+  it('does not prompt for --base-url on profile add', async () => {
     Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
-    vi.mocked(promptIfMissing).mockResolvedValueOnce('https://example.test');
     const path = join(await mkdtemp(join(tmpdir(), 'mcid-cli-promptable-')), 'config.json');
     await saveConfig(emptyConfig(), path);
 
-    const result = await runCli(['profile', 'add', 'staging'], {
-      env: { MCID_CLI_CONFIG_PATH: path },
-    });
-
-    expect(promptIfMissing).toHaveBeenCalledWith(
-      expect.objectContaining({ flag: '--base-url <url>' }),
+    // `profile add` keeps --base-url explicitly required (state-changing config).
+    const result = await runCli(
+      ['profile', 'add', 'staging', '--base-url', 'https://example.test'],
+      {
+        env: { MCID_CLI_CONFIG_PATH: path },
+      },
     );
+
+    expect(promptIfMissing).not.toHaveBeenCalled();
     expect(result.exitCode).toBe(0);
   });
 

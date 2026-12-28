@@ -21,7 +21,7 @@ let keypressStarted = false;
 function handleKeypress(str: string, key: readline.Key): void {
   if (key && key.ctrl && key.name === 'c') {
     stopKeypress();
-    process.stdout.write('\n');
+    process.stderr.write('\n');
     process.exit(130);
   }
   if (onKeypress && key) {
@@ -37,13 +37,13 @@ function startKeypress(): void {
   }
   process.stdin.resume();
   process.stdin.on('keypress', handleKeypress);
-  process.stdout.write(HIDE_CURSOR);
+  process.stderr.write(HIDE_CURSOR);
   keypressStarted = true;
 }
 
 function stopKeypress(): void {
   if (!keypressStarted) return;
-  process.stdout.write(SHOW_CURSOR);
+  process.stderr.write(SHOW_CURSOR);
   if (process.stdin.isTTY) {
     process.stdin.setRawMode(false);
   }
@@ -92,18 +92,18 @@ export async function promptSelect<T = string>(options: PromptSelectOptions<T>):
 
   const render = (clear = false) => {
     if (clear) {
-      process.stdout.write(`\x1b[${lines}A\r\x1b[J`);
+      process.stderr.write(`\x1b[${lines}A\r\x1b[J`);
     }
-    process.stdout.write(`${question(message)}${hint ? `\n${DIM}${hint}${RESET}` : ''}\n`);
+    process.stderr.write(`${question(message)}${hint ? `\n${DIM}${hint}${RESET}` : ''}\n`);
     for (let i = 0; i < choices.length; i++) {
       const selected = i === index;
       const choice = choices[i];
       if (!choice) continue;
       const hintText = choice.hint ? ` ${DIM}(${choice.hint})${RESET}` : '';
       if (selected) {
-        process.stdout.write(` ${CYAN}❯ ${choice.name}${RESET}${hintText}\n`);
+        process.stderr.write(` ${CYAN}❯ ${choice.name}${RESET}${hintText}\n`);
       } else {
-        process.stdout.write(`   ${choice.name}${hintText}\n`);
+        process.stderr.write(`   ${choice.name}${hintText}\n`);
       }
     }
   };
@@ -122,7 +122,7 @@ export async function promptSelect<T = string>(options: PromptSelectOptions<T>):
       } else if (key.name === 'return') {
         const choice = choices[index];
         if (!choice) return;
-        process.stdout.write(`\x1b[${lines}A\r\x1b[J${confirmed(message, choice.name)}\n`);
+        process.stderr.write(`\x1b[${lines}A\r\x1b[J${confirmed(message, choice.name)}\n`);
         stopKeypress();
         resolve(choice.value);
       }
@@ -149,11 +149,11 @@ export async function promptInput(options: PromptInputOptions): Promise<string> 
   let errorMsg = '';
 
   const render = () => {
-    process.stdout.write(
+    process.stderr.write(
       `\r\x1b[2K${question(message)}${def ? ` ${DIM}(${def})${RESET}` : ''} ${buf}`,
     );
     if (errorMsg) {
-      process.stdout.write(
+      process.stderr.write(
         `\n\x1b[2K  ${RED}✗ ${errorMsg}${RESET}\x1b[1A\r\x1b[${message.length + (def ? def.length + 3 : 0) + buf.length + 4}C`,
       );
     }
@@ -174,7 +174,7 @@ export async function promptInput(options: PromptInputOptions): Promise<string> 
             return;
           }
         }
-        process.stdout.write(`\r\x1b[2K${confirmed(message, val)}\n`);
+        process.stderr.write(`\r\x1b[2K${confirmed(message, val)}\n`);
         stopKeypress();
         resolve(val);
       } else if (key.name === 'backspace') {
@@ -216,7 +216,7 @@ export async function promptNumber(options: PromptNumberOptions): Promise<number
     if (Number.isInteger(n) && n >= min && n <= max) {
       return n;
     }
-    process.stdout.write(`  ${RED}✗ must be a number between ${min} and ${max}${RESET}\n`);
+    process.stderr.write(`  ${RED}✗ must be a number between ${min} and ${max}${RESET}\n`);
   }
 }
 
@@ -280,7 +280,9 @@ export async function promptIfMissing<T = string>(
     if (supplied.length === 0) {
       throw new CliError(`No choices available for ${options.flag}`, ExitCode.NotFound);
     }
-    if (supplied.length === 1) return supplied[0]!.value;
+    // Always show the picker even with a single choice: the menu acts as a
+    // confirmation step. Auto-picking the only choice would let destructive
+    // commands act on an implicit target without explicit user confirmation.
     return select<T>({ message: options.message, choices: supplied });
   }
 
