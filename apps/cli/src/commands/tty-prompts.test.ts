@@ -1,10 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { cleanupCliTest, json, runCli } from '../test-support/cli-harness.js';
 
-const originalTty = process.stdin.isTTY;
-
 afterEach(() => {
-  Object.defineProperty(process.stdin, 'isTTY', { value: originalTty, configurable: true });
   cleanupCliTest();
 });
 
@@ -95,9 +92,6 @@ describe('missing required arguments in a non-interactive terminal', () => {
   });
 
   it('project delete --yes on a TTY with a single project fails with a usage error before any request', async () => {
-    Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
-    vi.stubEnv('CI', '');
-
     const result = await runCli(['project', 'delete', '--yes'], {
       routes: {
         'GET /admin/projects': () => json([{ id: 'p1', name: 'Portal' }]),

@@ -119,7 +119,6 @@ describe('promptable required arguments on a TTY', () => {
   });
 
   it('reports the full command path in hook errors', async () => {
-    setTty(false);
     vi.mocked(promptIfMissing).mockRejectedValueOnce(
       new CliError('Missing required argument <role>', ExitCode.Usage),
     );
