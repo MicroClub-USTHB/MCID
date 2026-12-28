@@ -46,7 +46,6 @@ const mockSsoService = {
   resolveSession: jest.fn(),
   logout: jest.fn(),
   listProjectSessions: jest.fn(),
-  getMemberRoleIdsInServer: jest.fn(),
 };
 
 const mockSessionLifecycleService = {
@@ -344,7 +343,6 @@ describe('AuthController', () => {
         member: { id: 'm1' },
         ssoSession: {},
       });
-      mockSsoService.getMemberRoleIdsInServer.mockResolvedValue([]);
       mockAuthService.authorizeWithSso.mockResolvedValue({
         ok: true,
         url: 'http://localhost/callback?code=abc&state=csrf-token',
@@ -359,6 +357,27 @@ describe('AuthController', () => {
         'http://localhost/callback?code=abc&state=csrf-token',
       );
       expect(mockAuthService.silentLoginRequired).not.toHaveBeenCalled();
+    });
+
+    it('calls authorizeWithSso without role ids: access is checked by the service', async () => {
+      mockSsoService.resolveSession.mockResolvedValue({
+        member: { id: 'm1' },
+        ssoSession: {},
+      });
+      mockAuthService.authorizeWithSso.mockResolvedValue({
+        ok: true,
+        url: 'http://localhost/callback?code=abc&state=csrf-token',
+      });
+      const res = mockRes();
+      await controller.ssoAuthorize(dto, req('good'), res as any);
+      expect(mockAuthService.authorizeWithSso).toHaveBeenCalledWith(
+        'm1',
+        'project-uuid',
+        'http://localhost/callback',
+        '123456789',
+        'csrf-token',
+      );
+      expect(mockAuthService.authorizeWithSso.mock.calls[0]).toHaveLength(5);
     });
 
     it('without prompt, no SSO cookie falls through to the Discord flow as before', async () => {

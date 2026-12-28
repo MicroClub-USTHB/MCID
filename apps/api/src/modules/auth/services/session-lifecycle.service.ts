@@ -10,6 +10,9 @@ import {
   hashRefreshToken,
 } from '../../../common/utils/refresh-token.util';
 import { SessionRepository } from '../repositories/session.repository';
+import { ProjectAccessService } from '../../project-access/project-access.service';
+import { toRevocationReason } from '../../project-access/revocation-reason';
+import { AuditService } from '../../audit/audit.service';
 
 @Injectable()
 export class SessionLifecycleService {
@@ -18,6 +21,8 @@ export class SessionLifecycleService {
   constructor(
     private readonly sessionRepository: SessionRepository,
     private readonly configService: ConfigService,
+    private readonly projectAccess: ProjectAccessService,
+    private readonly auditService: AuditService,
   ) {
     this.sessionTtlSec = this.configService.get<number>('app.sessionTtlSec')!;
   }
@@ -40,6 +45,37 @@ export class SessionLifecycleService {
       session.refreshTokenHash !== hashRefreshToken(refreshToken)
     ) {
       throw new UnauthorizedException('Invalid refresh token');
+    }
+    // Admin sessions (projectId null) follow AdminAccessGuard, not mayUse.
+    // A project session without serverId is refused without calling check.
+    if (session.projectId !== null) {
+      const access = session.serverId
+        ? await this.projectAccess.check(
+            session.memberId,
+            session.projectId,
+            session.serverId,
+          )
+        : null;
+      if (!access || !access.ok) {
+        await this.sessionRepository.deleteById(session.id);
+        this.auditService.logAction({
+          actionType: 'auth',
+          action: 'sessions_revoked',
+          entityType: 'member',
+          entityId: session.memberId,
+          severity: 'info',
+          details: {
+            reason: access
+              ? toRevocationReason(access.reason)
+              : 'access_removed',
+            trigger: 'refresh',
+            projectId: session.projectId,
+            serverId: session.serverId,
+            count: 1,
+          },
+        });
+        throw new UnauthorizedException('Invalid session');
+      }
     }
 
     const newAccessToken = randomBytes(48).toString('hex');

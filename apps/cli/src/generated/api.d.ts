@@ -8335,7 +8335,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Invalid/expired session token or refresh token. */
+            /** @description Invalid/expired session token or refresh token. For a project session, also returned when the member has left the server or lost the role the project requires: the session is then deleted instead of rotated, and the member must log in again. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -8380,7 +8380,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Invalid or expired session token. */
+            /** @description Invalid or expired session token. Also returned when the member has left the server or lost the role the project requires: the session is then deleted, and the member must log in again. */
             401: {
                 headers: {
                     [name: string]: unknown;

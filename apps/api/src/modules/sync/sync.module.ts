@@ -13,6 +13,7 @@ import { RoleSyncService } from './services/role-sync.service';
 import { ServerSyncService } from './services/server-sync.service';
 import { AuditModule } from '../audit/audit.module';
 import { PermissionsModule } from '../permissions/permissions.module';
+import { ProjectAccessModule } from '../project-access/project-access.module';
 
 @Module({
   imports: [
@@ -22,6 +23,7 @@ import { PermissionsModule } from '../permissions/permissions.module';
     PermissionsModule,
     AuditModule,
     forwardRef(() => ServersModule),
+    ProjectAccessModule,
   ],
   controllers: [SyncController],
   providers: [

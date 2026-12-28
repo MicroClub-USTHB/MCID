@@ -9,6 +9,7 @@ import { PermissionCacheService } from '../../permissions/permission-cache.servi
 import { ServersRepository } from '../../servers/servers.repository';
 import { AdminAccessService } from '../../admin-access/admin-access.service';
 import { AuditService } from '../../audit/audit.service';
+import { SessionRevocationService } from '../../project-access/session-revocation.service';
 
 @Injectable()
 export class MemberSyncService {
@@ -21,6 +22,7 @@ export class MemberSyncService {
     private readonly serversRepository: ServersRepository,
     private readonly adminAccess: AdminAccessService,
     private readonly auditService: AuditService,
+    private readonly sessionRevocation: SessionRevocationService,
   ) {}
 
   /**
@@ -251,6 +253,19 @@ export class MemberSyncService {
       `handleMemberRemove upsertServerMembership(${guildMember.id})`,
       this.logger,
     );
+    // Must stay right after isActive=false: a concurrent refresh then either
+    // sees the inactive membership (mayUse refuses) or its session row is
+    // deleted here. Never move this call before upsertServerMembership.
+    await withRetry(
+      () =>
+        this.sessionRevocation.revokeForServer(
+          guildMember.id,
+          guildMember.guild.id,
+          'left_server',
+        ),
+      `handleMemberRemove revokeSessions(${guildMember.id})`,
+      this.logger,
+    );
     await withRetry(
       () =>
         this.memberRepository.recordMemberDeparture(
@@ -337,6 +352,23 @@ export class MemberSyncService {
         `handleMemberUpdate replaceMemberRoles(${newMember.id})`,
         this.logger,
       );
+      // previousRoleIds comes from the DB: oldMember.roles.cache can be empty
+      // for a partial member. Gaining roles only revokes nothing.
+      const lostRoleIds = previousRoleIds.filter(
+        (id) => !newRoleIds.includes(id),
+      );
+      if (lostRoleIds.length > 0) {
+        await withRetry(
+          () =>
+            this.sessionRevocation.revokeWhereNotAllowed(
+              newMember.id,
+              newMember.guild.id,
+              'lost_role',
+            ),
+          `handleMemberUpdate revokeSessions(${newMember.id})`,
+          this.logger,
+        );
+      }
       this.auditRootRoleChanges(
         newMember.guild,
         newMember.id,

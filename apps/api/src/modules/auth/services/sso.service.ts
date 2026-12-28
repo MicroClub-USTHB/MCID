@@ -134,29 +134,4 @@ export class SsoService {
         })),
     };
   }
-
-  /**
-   * Look up the member's *current* role IDs in the target server, using
-   * data already synced from Discord. Used by the SSO authorize path so we
-   * can re-check `findAllowedRoleIds` without making the user re-OAuth.
-   */
-  async getMemberRoleIdsInServer(
-    memberId: string,
-    serverId: string,
-  ): Promise<string[]> {
-    const rows = await this.db
-      .select({ roleId: schema.serverMemberRoles.roleId })
-      .from(schema.serverMemberRoles)
-      .innerJoin(
-        schema.roles,
-        eq(schema.serverMemberRoles.roleId, schema.roles.id),
-      )
-      .where(
-        and(
-          eq(schema.serverMemberRoles.memberId, memberId),
-          eq(schema.roles.serverId, serverId),
-        ),
-      );
-    return rows.map((r) => r.roleId);
-  }
 }
