@@ -130,7 +130,7 @@ MCID stores the keys in PostgreSQL rather than Redis. A key must survive a Redis
 | 400    | -                  | `Invalid server ID format`                                            | The server ID is not 17 to 20 digits.                                                         |
 | 400    | -                  | `Server ID is required when scope validation is needed`               | The endpoint needs a scope but the request names no server.                                   |
 
-All of them have the same JSON shape, described in [Conventions](/docs/integrate/conventions).
+A `-` means the response has no `code`, except on the channel, category and webhook routes, which send `FORBIDDEN` with their 403s. The JSON shape is described in [Conventions](/docs/integrate/conventions).
 
 ## Keeping keys safe
 

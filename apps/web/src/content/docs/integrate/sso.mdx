@@ -197,6 +197,8 @@ A 200 returns `{ "member": { ... }, "roles": [ ... ] }`, with roles read live, s
 | `API_KEY_REQUIRED` | No `X-API-Key` header was sent. Do not sign the member out.                               |
 | `API_KEY_INVALID`  | The API key is wrong, rotated, or the project is revoked. Do not sign the member out.     |
 
+Sign the member out on `SESSION_INVALID` or `SESSION_EXPIRED`, and treat the two the same: an expired session is deleted, so the same token answers `SESSION_INVALID` from then on. On any other 401, including one without a `code`, keep your session and treat it as a problem between your backend and MCID.
+
 Tokens never work across projects, even for the same member. The limit is 60 calls a minute, so cache a positive answer for a few seconds on your side instead of calling on every request.
 
 ## Refresh before it expires

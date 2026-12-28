@@ -7,7 +7,7 @@ These rules hold across the whole MCID API. They cover how errors look, how requ
 
 ## Errors
 
-Every error is JSON, with the HTTP status in `statusCode`. Most have this shape:
+Every error is JSON, with the HTTP status in `statusCode`. Most have `statusCode`, `error` and `message`, and some add a `code`:
 
 ```json
 { "statusCode": 401, "error": "Unauthorized", "code": "API_KEY_INVALID", "message": "Invalid API key" }
