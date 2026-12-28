@@ -123,4 +123,16 @@ describe('keys withdraw', () => {
     expect(result.exitCode).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual({ withdrawn: 'kid-now', signer: 'kid-next' });
   });
+
+  it('points at keys list when the key does not exist', async () => {
+    const result = await runCli(['keys', 'withdraw', 'kid-gone', '--yes'], {
+      routes: {
+        'POST /admin/signing-keys/:kid/withdraw': () => json({ message: 'Unknown key' }, 404),
+      },
+    });
+
+    expect(result.exitCode).toBe(4);
+    expect(result.stderr).toContain('Not found: signing key "kid-gone"');
+    expect(result.stderr).toContain('mcid-cli keys list');
+  });
 });
