@@ -6,7 +6,7 @@ description: 'The command reference: every mcid-cli group with the flags that ma
 This is the working reference for `mcid-cli 1.0`. Run any command with `--help` for the
 full flag list and a short example block. Grammar notes: some groups have real nested
 subcommands (`webhook submissions export`, `access role set`, `dev token refresh`), and
-most list commands accept `--json`, `-o csv` and `-q`.
+every list command accepts `--limit`, `--page`, `--all`, `--json`, `-o csv` and `-q`.
 
 ## Projects and keys
 
@@ -22,8 +22,9 @@ mcid-cli project key rotate Portal    # shown once, like create
 
 Notes:
 
-- `project create --json` always includes the full API key. The key is shown once and
-  cannot be retrieved again, so the CLI never masks it in the create output.
+- `project create --json` requires `--reveal`: the API key is shown once and
+  cannot be retrieved again, and the command fails before creating anything if
+  `--reveal` is omitted.
 - `project access grant` re-sends the full grant. With `--operation` omitted it keeps
   the server's existing operations; with `--operation` it replaces them with exactly
   the operations you list (unlisted operations are turned off, including `READ`).
@@ -108,6 +109,13 @@ sent. `--action` filters the audit category (`auth`, `project`, `server`, `role`
 `webhook`, `member`, `sync`, `permission`, `access`). `settings get` marks each
 editable value as `env` or `override`.
 
+## Signing keys
+
+```bash
+mcid-cli keys list
+mcid-cli keys withdraw <kid>          # root only, asks for the key ID unless --yes
+```
+
 ## Inbound webhooks
 
 See [mcid-cli webhooks](/docs/cli/webhooks) for the full lifecycle: creating from a
@@ -118,12 +126,12 @@ schema file, stored signing secrets, submissions, and signed test sends.
 ```bash
 mcid-cli dev sso --project Portal --port 3210
 mcid-cli dev token validate <token> --api-key pk_...
-mcid-cli dev token refresh <refresh-token> --token <session-token>
+mcid-cli dev token refresh <refresh-token> --token <session-token> --reveal
 mcid-cli dev check @john_doe members.read --server "Micro Club"
 mcid-cli dev env --project Portal --file .env     # written with owner-only permissions
 ```
 
-`dev token refresh` prints the new token pair in full: the old pair is invalidated
+`dev token refresh` requires `--reveal` before the request and prints the new token pair in full: the old pair is invalidated
 server-side the moment the refresh succeeds, so masking the only surviving
 credentials would lose the session.
 
@@ -131,4 +139,4 @@ The `dev sso` callback listener binds `127.0.0.1` only, prints and opens the aut
 URL in both modes, and times out if no callback arrives (`--timeout <seconds>`,
 default 300). The default callback port is 3100, not the API's 3000.
 
-Source: `apps/cli/src/commands/project.ts`, `apps/cli/src/commands/server.ts`, `apps/cli/src/commands/member.ts`, `apps/cli/src/commands/access.ts`, `apps/cli/src/commands/sync.ts`, `apps/cli/src/commands/ops.ts`, `apps/cli/src/commands/dev.ts`.
+Source: `apps/cli/src/commands/project.ts`, `apps/cli/src/commands/server.ts`, `apps/cli/src/commands/member.ts`, `apps/cli/src/commands/access.ts`, `apps/cli/src/commands/sync.ts`, `apps/cli/src/commands/ops.ts`, `apps/cli/src/commands/dev.ts`, `apps/cli/src/commands/keys.ts`.

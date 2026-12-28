@@ -9,7 +9,7 @@ These endpoints serve the admin dashboard and are not meant for projects. They n
 
 The endpoints for projects are in the [Project API](/docs/api-reference/project/overview).
 
-89 endpoints in 15 groups.
+91 endpoints in 16 groups.
 
 ## Admin Access
 
@@ -33,6 +33,13 @@ The endpoints for projects are in the [Project API](/docs/api-reference/project/
 | `GET` | `/api/admin/settings` | [Get effective system settings](/docs/api-reference/admin/admin-settings#get-effective-system-settings) |
 | `PATCH` | `/api/admin/settings` | [Update editable settings](/docs/api-reference/admin/admin-settings#update-editable-settings) |
 | `POST` | `/api/admin/settings/reset` | [Reset editable settings to environment defaults](/docs/api-reference/admin/admin-settings#reset-editable-settings-to-environment-defaults) |
+
+## Admin Signing Keys
+
+| Method | Path | Summary |
+| --- | --- | --- |
+| `GET` | `/api/admin/signing-keys` | [List the signing keys](/docs/api-reference/admin/admin-signing-keys#list-the-signing-keys) |
+| `POST` | `/api/admin/signing-keys/{kid}/withdraw` | [Withdraw a signing key](/docs/api-reference/admin/admin-signing-keys#withdraw-a-signing-key) |
 
 ## Audit
 

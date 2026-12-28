@@ -64,4 +64,10 @@ describe('proxy', () => {
 
     expect(response.headers.get('location')).toBeNull();
   });
+
+  it('serves robots.txt to anyone, crawlers included', () => {
+    const response = proxy(new NextRequest('http://localhost:3002/robots.txt'));
+
+    expect(response.headers.get('location')).toBeNull();
+  });
 });

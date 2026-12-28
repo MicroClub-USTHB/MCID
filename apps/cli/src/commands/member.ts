@@ -1,11 +1,12 @@
 import { Command } from 'commander';
 import { configPath, loadConfig, normalizeBaseUrl, resolveProfileName } from '../config.js';
-import { defaultKeyProvider } from '../crypto-store.js';
 import { CliError, ExitCode, exitWithError } from '../errors.js';
-import { ApiClient } from '../lib/client.js';
+import { ApiClient, getClient } from '../lib/client.js';
+import { positiveInt } from '../lib/help.js';
 import {
   formatAge,
   formatDate,
+  listOutputFormat,
   printJson,
   printQuiet,
   printSuccess,
@@ -16,7 +17,6 @@ import {
 import { normalizeMemberDetail, normalizeMemberList, unwrapArray } from '../lib/api-normalize.js';
 import { resolveMember, resolveRole, resolveServer } from '../lib/resolver.js';
 import { colors } from '../lib/tui.js';
-import { resolveSession } from '../session.js';
 import { resolveProjectKey } from './dev.js';
 
 function sourceOf(
@@ -58,29 +58,67 @@ export function registerMemberCommand(program: Command): void {
     quiet?: boolean;
   }) => {
     try {
+      const format = listOutputFormat(options);
       const client = await getClient(options.profile);
+      const limit = positiveInt(options.limit, 100, '--limit', 100);
+      const page = positiveInt(options.page, 1, '--page');
+
+      // One paging loop serves both scopes. When no server or role filter was
+      // given, cross-server listings do not need a server resolution request.
+      const resolved =
+        !options.crossServer || options.server || options.role?.length
+          ? await resolveServer(client, options.server)
+          : undefined;
+      const roleIds = resolved ? await resolveRoleIds(client, resolved.id, options.role) : [];
+      const path = options.crossServer ? '/admin/members/cross-server' : '/admin/members';
+      const rawMembers: Record<string, unknown>[] = [];
+      for (let current = options.all ? 1 : page; ; current += 1) {
+        const params = new URLSearchParams({ page: String(current), limit: String(limit) });
+        // Only scope cross-server results when --server was explicitly passed;
+        // without --server, resolved is used solely to resolve --role names.
+        if (resolved && (!options.crossServer || options.server)) {
+          params.set('serverId', resolved.id);
+        }
+        if (options.search) params.set('search', options.search);
+        if (options.joinedAfter) params.set('joinedAfter', options.joinedAfter);
+        for (const roleId of roleIds) params.append('roleId', roleId);
+        const raw = await client.get<{
+          data?: Record<string, unknown>[];
+          totalPages?: number;
+        }>(`${path}?${params.toString()}`);
+        const rows = unwrapArray<Record<string, unknown>>(raw, ['data', 'members']);
+        rawMembers.push(...rows);
+        const totalPages = raw?.totalPages;
+        if (!options.all && totalPages !== undefined && current < totalPages) {
+          process.stderr.write(`More members are available; use --page ${current + 1} or --all.\n`);
+        }
+        if (
+          !options.all ||
+          rows.length === 0 ||
+          (totalPages !== undefined ? current >= totalPages : rows.length < limit)
+        )
+          break;
+      }
+      const members = normalizeMemberList(rawMembers);
 
       if (options.crossServer) {
-        const raw = await client.get('/admin/members/cross-server');
-        const res = normalizeMemberList(raw);
-
-        if (options.quiet) {
-          printQuiet(res.map((m) => m.memberId));
+        if (format === 'quiet') {
+          printQuiet(members.map((m) => m.memberId));
           return;
         }
-        if (options.json || options.output === 'json') {
-          printJson(raw);
+        if (format === 'json') {
+          printJson(rawMembers);
           return;
         }
 
-        const crossServerRows = res.map((m) => ({
+        const crossServerRows = members.map((m) => ({
           memberId: m.memberId,
           username: m.username,
           serversCount: m.serversCount,
           servers: m.serverNames.join(', '),
         }));
 
-        if (options.output === 'csv') {
+        if (format === 'csv') {
           process.stdout.write(toCsv(crossServerRows));
           return;
         }
@@ -97,36 +135,13 @@ export function registerMemberCommand(program: Command): void {
         return;
       }
 
-      const resolved = await resolveServer(client, options.server);
-      const roleIds = await resolveRoleIds(client, resolved.id, options.role);
-      // The API defaults to 20 rows per page; ask for a full page and page
-      // through with --all instead of silently truncating.
-      const limit = Math.min(100, Math.max(1, Number(options.limit ?? 100) || 100));
-      const page = Math.max(1, Number(options.page ?? 1) || 1);
-      const members: ReturnType<typeof normalizeMemberList> = [];
-      for (let current = page; ; current += 1) {
-        const params = new URLSearchParams({
-          serverId: resolved.id,
-          page: String(current),
-          limit: String(limit),
-        });
-        if (options.search) params.set('search', options.search);
-        if (options.joinedAfter) params.set('joinedAfter', options.joinedAfter);
-        for (const roleId of roleIds) params.append('roleId', roleId);
-        const raw = await client.get(`/admin/members?${params.toString()}`);
-        const pageRows = normalizeMemberList(raw);
-        members.push(...pageRows);
-        if (!options.all || pageRows.length < limit) break;
-      }
-
-      if (options.quiet) {
+      if (format === 'quiet') {
         printQuiet(members.map((m) => m.memberId));
         return;
       }
 
-      const outFormat = options.json ? 'json' : options.output || 'table';
-      if (outFormat === 'json') {
-        printJson(members);
+      if (format === 'json') {
+        printJson(rawMembers);
         return;
       }
 
@@ -138,7 +153,7 @@ export function registerMemberCommand(program: Command): void {
         joinedAt: m.joinedAt,
       }));
 
-      if (outFormat === 'csv') {
+      if (format === 'csv') {
         process.stdout.write(toCsv(tableRows));
         return;
       }
@@ -175,8 +190,8 @@ export function registerMemberCommand(program: Command): void {
     .option('--search <query>', 'Search username, nickname, or ID')
     .option('--joined-after <date>', 'Filter members joined after ISO date')
     .option('--limit <n>', 'Rows per page, 1-100 (default 100)')
-    .option('--page <n>', 'Page number to start from (default 1)')
-    .option('--all', 'Fetch every page, not just the first')
+    .option('--page <n>', 'Page number (default 1)')
+    .option('--all', 'Fetch every page, starting from the first')
     .option('--cross-server', 'Show members across all servers')
     .option('--profile <name>', 'Profile to use')
     .option('--json', 'Output as JSON')
@@ -411,7 +426,7 @@ export function registerMemberCommand(program: Command): void {
           const content =
             typeof data === 'string'
               ? data
-              : format === 'json'
+              : options.output === 'json'
                 ? JSON.stringify(data, null, 2)
                 : toCsv(data);
           const defaultFilename = `members-${resolvedServer.id}-${new Date().toISOString().slice(0, 10)}.${format}`;
@@ -438,11 +453,4 @@ async function resolveRoleIds(
   const ids: string[] = [];
   for (const role of roles ?? []) ids.push((await resolveRole(client, serverId, role)).id);
   return ids;
-}
-
-async function getClient(profileFlag?: string): Promise<ApiClient> {
-  const config = await loadConfig(configPath());
-  const profileName = resolveProfileName(config, profileFlag);
-  const session = await resolveSession(config, profileName, defaultKeyProvider());
-  return new ApiClient(session);
 }

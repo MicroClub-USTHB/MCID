@@ -25,6 +25,28 @@ export async function writeExportFile(path: string, content: string, force = fal
 
 export type OutputFormat = 'table' | 'json' | 'csv' | 'quiet';
 
+/** Validate a list format before performing network requests. */
+export function listOutputFormat(options: {
+  output?: string | undefined;
+  json?: boolean | undefined;
+  quiet?: boolean | undefined;
+}): OutputFormat {
+  if (options.output && !['table', 'json', 'csv'].includes(options.output)) {
+    throw new CliError('--output must be table, json, or csv', ExitCode.Usage);
+  }
+  if (options.quiet && (options.json || (options.output && options.output !== 'table'))) {
+    throw new CliError('--quiet cannot be combined with JSON or CSV output', ExitCode.Usage);
+  }
+  if (options.json && options.output && options.output !== 'table' && options.output !== 'json') {
+    throw new CliError('--json cannot be combined with CSV output', ExitCode.Usage);
+  }
+  return options.quiet
+    ? 'quiet'
+    : options.json
+      ? 'json'
+      : ((options.output as OutputFormat | undefined) ?? 'table');
+}
+
 export interface Column<T = Record<string, unknown>> {
   header: string;
   key?: keyof T | string | undefined;
@@ -193,18 +215,20 @@ function maskSecrets(obj: unknown): void {
   }
   const rec = obj as Record<string, unknown>;
   for (const [k, v] of Object.entries(rec)) {
-    if (
-      k.toLowerCase().includes('secret') ||
-      k.toLowerCase().includes('token') ||
-      k.toLowerCase() === 'key' ||
-      k.toLowerCase() === 'apikey' ||
-      k.toLowerCase() === 'api_key'
-    ) {
-      if (typeof v === 'string' && v.length > 8) {
-        rec[k] = `${v.slice(0, 4)}...[REDACTED]`;
-      }
-    } else if (typeof v === 'object' && v !== null) {
+    // Only credential-shaped names are secret. A bare `key` is a public
+    // identifier in the access catalog and permission DTOs, so it stays.
+    const name = k.toLowerCase().replace(/[_-]/g, '');
+    if (typeof v === 'object' && v !== null) {
       maskSecrets(v);
+    } else if (
+      (name === 'apikey' ||
+        name === 'password' ||
+        name.endsWith('secret') ||
+        name.endsWith('token')) &&
+      v !== null &&
+      v !== undefined
+    ) {
+      rec[k] = '[REDACTED]';
     }
   }
 }

@@ -5,6 +5,7 @@ import { registerAccessCommand } from '../commands/access.js';
 import { registerCompletionCommand } from '../commands/completion.js';
 import { registerConfigCommand } from '../commands/config.js';
 import { registerDevCommand } from '../commands/dev.js';
+import { registerKeysCommand } from '../commands/keys.js';
 import { registerDoctorCommand } from '../commands/doctor.js';
 import { registerLoginCommand } from '../commands/login.js';
 import { registerLogoutCommand } from '../commands/logout.js';
@@ -19,6 +20,7 @@ import { registerServerCommand } from '../commands/server.js';
 import { registerSyncCommand } from '../commands/sync.js';
 import { registerWebhookCommand } from '../commands/webhook.js';
 import { registerWhoamiCommand } from '../commands/whoami.js';
+import { enablePromptableArgs } from '../lib/promptable.js';
 
 export type RouteHandler = (url: URL, init: RequestInit) => Response | Promise<Response>;
 
@@ -88,6 +90,8 @@ export function buildProgram(): Command {
   registerAccessCommand(program);
   registerOpsCommand(program);
   registerDevCommand(program);
+  registerKeysCommand(program);
+  enablePromptableArgs(program);
   return program;
 }
 

@@ -94,6 +94,31 @@ describe('audit list filters', () => {
     expect(get?.query['actionType']).toBe('permission');
   });
 
+  it('applies the --resource filter to raw records in --json output', async () => {
+    const result = await runCli(
+      ['audit', 'list', '--resource', 'member', '--limit', '2', '--json'],
+      {
+        routes: baseRoutes({
+          'GET /admin/audit/logs': () =>
+            json({
+              logs: [
+                { id: '1', entityType: 'member' },
+                { id: '2', entityType: 'role' },
+                { id: '3', entityType: 'MEMBER' },
+                { id: '4', entityType: 'member' },
+              ],
+            }),
+        }),
+      },
+    );
+
+    expect(result.exitCode).toBe(0);
+    const output = JSON.parse(result.stdout) as { id: string }[];
+    expect(output.map((row) => row.id)).toEqual(['1', '3']);
+    expect(result.requests.filter((r) => r.path === '/admin/audit/logs')).toHaveLength(1);
+    expect(result.stderr.match(/--page 2/g)).toHaveLength(1);
+  });
+
   it('rejects an --action that is not an action category', async () => {
     const result = await runCli(['audit', 'list', '--action', 'role_grants_updated'], {
       routes: baseRoutes(),
@@ -245,5 +270,29 @@ describe('status', () => {
     // Server name resolved from GET /servers, real lastSyncAt (not "never").
     expect(result.stdout).toContain('Micro Club');
     expect(result.stdout).not.toContain('never');
+  });
+});
+
+describe('discord-webhook list output formats', () => {
+  it('outputs a selected page as CSV', async () => {
+    const result = await runCli(
+      ['discord-webhook', 'list', '--project', 'Portal', '-o', 'csv', '--limit', '1'],
+      {
+        routes: baseRoutes({
+          'GET /admin/projects/:projectId/webhooks': () =>
+            json({
+              webhooks: [
+                { id: '1', name: 'first' },
+                { id: '2', name: 'second' },
+              ],
+              total: 2,
+            }),
+        }),
+      },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('id,name');
+    expect(result.stdout).toContain('1,first');
+    expect(result.stdout).not.toContain('second');
   });
 });
