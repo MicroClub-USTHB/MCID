@@ -5,6 +5,7 @@ import { registerAccessCommand } from '../commands/access.js';
 import { registerCompletionCommand } from '../commands/completion.js';
 import { registerConfigCommand } from '../commands/config.js';
 import { registerDevCommand } from '../commands/dev.js';
+import { registerKeysCommand } from '../commands/keys.js';
 import { registerDoctorCommand } from '../commands/doctor.js';
 import { registerLoginCommand } from '../commands/login.js';
 import { registerLogoutCommand } from '../commands/logout.js';
@@ -88,6 +89,7 @@ export function buildProgram(): Command {
   registerAccessCommand(program);
   registerOpsCommand(program);
   registerDevCommand(program);
+  registerKeysCommand(program);
   return program;
 }
 

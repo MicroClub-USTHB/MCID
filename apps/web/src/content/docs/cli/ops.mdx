@@ -1,6 +1,6 @@
 ---
 title: 'mcid-cli ops'
-description: 'Check system health, read audit logs and statistics, export reports, edit settings and manage Discord webhooks from the terminal.'
+description: 'Check system health, read audit logs and statistics, export reports, edit settings, manage Discord webhooks and withdraw signing keys from the terminal.'
 ---
 
 The ops commands answer the questions leads ask without opening the panel, and give
@@ -59,4 +59,20 @@ mcid-cli discord-webhook get 1a2b3c
 mcid-cli discord-webhook delete 1a2b3c
 ```
 
-Source: `apps/cli/src/commands/ops.ts`.
+## Signing keys
+
+```bash
+mcid-cli keys list
+mcid-cli keys withdraw <kid>
+```
+
+Both commands are for root admins. `keys list` shows each
+[token signing key](/docs/build/operations#token-signing-keys) with its stage (`pending`,
+`signing`, `retiring` or `unpublished`), the date it signs from and the date it is unpublished.
+
+`keys withdraw` is for a private key that may have leaked. It asks you to type the key ID,
+or takes `--yes`, then removes the key from the published set at once and prints the key
+that signs from then on. A key ID can start with `-`: put it after `--`, as in
+`mcid-cli keys withdraw --yes -- <kid>`.
+
+Source: `apps/cli/src/commands/ops.ts`, `apps/cli/src/commands/keys.ts`.
