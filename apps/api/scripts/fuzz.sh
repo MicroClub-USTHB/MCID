@@ -75,9 +75,8 @@ echo "    Schema ready."
 # ─── 2. Start API ────────────────────────────────────────────────────────────
 echo ""
 echo "==> [2/4] Starting API..."
-# Stop only the dev API, which also binds port 3000. The dev database and
-# Redis keep running.
-docker compose -f docker-compose.yml stop api 2>/dev/null || true
+# No host port is published: the fuzzer reaches the API over fuzznet, so the
+# dev stack keeps running beside it.
 docker compose -f "$COMPOSE_FILE" up -d --build api
 
 # ─── 3. Wait for API healthcheck ─────────────────────────────────────────────
