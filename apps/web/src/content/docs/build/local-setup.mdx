@@ -74,6 +74,8 @@ Compose starts these services:
 | `redis` | 6379 | Redis 7 with the password `redis_password`. |
 | `rustfs` | 9000, 9001 | S3-compatible object storage for inbound webhook file uploads, with the console on 9001. Both ports are published on `127.0.0.1` only. User `rustfsadmin`, password `rustfsadmin`. A one-shot `rustfs-init` service creates the `mcid-files` bucket, and the API container is already set up to use it. |
 
+If you ran this stack when it still used MinIO, add `--remove-orphans` to that command once. The old `minio` container holds port 9000 until it is removed.
+
 The compose file overrides the database and Redis settings with the container hostnames, so `.env` can keep the values from `.env.example`. The first start takes a few minutes. Watch it with `docker compose logs -f api` until you see `Application is running on: http://localhost:3000/api`.
 
 The compose file also fixes `ADMIN_FRONTEND_URL`, where the browser goes after an admin signs in, to `http://localhost:3000/admin`, the API's legacy admin page. To land in the panel instead, create `apps/api/docker-compose.override.yml`. Git ignores that file, and Compose reads it automatically:
