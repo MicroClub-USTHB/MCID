@@ -134,7 +134,7 @@ describe('InboundWebhooksService.previewSchema', () => {
               slug: 'slug-1',
               schema,
             } as never,
-            null,
+            { kind: 'admin', actorId: null },
           )
           .catch((error: { getResponse: () => { errors: unknown[] } }) =>
             error.getResponse(),
