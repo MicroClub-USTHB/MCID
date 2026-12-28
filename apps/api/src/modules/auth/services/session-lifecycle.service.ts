@@ -71,10 +71,13 @@ export class SessionLifecycleService {
 
   /**
    * List the member's active (non-expired) sessions, hiding token material.
+   * When the caller holds a project session, restrict the list to that project.
    */
-  async listActiveSessions(memberId: string) {
-    const sessions =
-      await this.sessionRepository.findActiveByMemberId(memberId);
+  async listActiveSessions(memberId: string, scopeProjectId?: string | null) {
+    const sessions = await this.sessionRepository.findActiveByMemberId(
+      memberId,
+      scopeProjectId,
+    );
 
     return {
       sessions: sessions.map((s) => ({
@@ -95,12 +98,21 @@ export class SessionLifecycleService {
   }
 
   /**
-   * Revoke one of the member's own sessions. A session that does not exist or
-   * belongs to someone else is reported as not found so IDs cannot be probed.
+   * Revoke one of the member's own sessions. When the caller holds a project
+   * session, only sessions belonging to that project may be revoked. Anything
+   * else is reported as not found so IDs cannot be probed.
    */
-  async revokeSession(memberId: string, sessionId: string) {
+  async revokeSession(
+    memberId: string,
+    sessionId: string,
+    scopeProjectId?: string | null,
+  ) {
     const session = await this.sessionRepository.findById(sessionId);
-    if (!session || session.memberId !== memberId) {
+    if (
+      !session ||
+      session.memberId !== memberId ||
+      (scopeProjectId && session.projectId !== scopeProjectId)
+    ) {
       throw new NotFoundException('Session not found');
     }
 

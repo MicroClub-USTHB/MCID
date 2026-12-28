@@ -21,7 +21,7 @@ let keypressStarted = false;
 function handleKeypress(str: string, key: readline.Key): void {
   if (key && key.ctrl && key.name === 'c') {
     stopKeypress();
-    process.stdout.write('\n');
+    process.stderr.write('\n');
     process.exit(130);
   }
   if (onKeypress && key) {
@@ -37,13 +37,13 @@ function startKeypress(): void {
   }
   process.stdin.resume();
   process.stdin.on('keypress', handleKeypress);
-  process.stdout.write(HIDE_CURSOR);
+  process.stderr.write(HIDE_CURSOR);
   keypressStarted = true;
 }
 
 function stopKeypress(): void {
   if (!keypressStarted) return;
-  process.stdout.write(SHOW_CURSOR);
+  process.stderr.write(SHOW_CURSOR);
   if (process.stdin.isTTY) {
     process.stdin.setRawMode(false);
   }
@@ -92,18 +92,18 @@ export async function promptSelect<T = string>(options: PromptSelectOptions<T>):
 
   const render = (clear = false) => {
     if (clear) {
-      process.stdout.write(`\x1b[${lines}A\r\x1b[J`);
+      process.stderr.write(`\x1b[${lines}A\r\x1b[J`);
     }
-    process.stdout.write(`${question(message)}${hint ? `\n${DIM}${hint}${RESET}` : ''}\n`);
+    process.stderr.write(`${question(message)}${hint ? `\n${DIM}${hint}${RESET}` : ''}\n`);
     for (let i = 0; i < choices.length; i++) {
       const selected = i === index;
       const choice = choices[i];
       if (!choice) continue;
       const hintText = choice.hint ? ` ${DIM}(${choice.hint})${RESET}` : '';
       if (selected) {
-        process.stdout.write(` ${CYAN}❯ ${choice.name}${RESET}${hintText}\n`);
+        process.stderr.write(` ${CYAN}❯ ${choice.name}${RESET}${hintText}\n`);
       } else {
-        process.stdout.write(`   ${choice.name}${hintText}\n`);
+        process.stderr.write(`   ${choice.name}${hintText}\n`);
       }
     }
   };
@@ -122,7 +122,7 @@ export async function promptSelect<T = string>(options: PromptSelectOptions<T>):
       } else if (key.name === 'return') {
         const choice = choices[index];
         if (!choice) return;
-        process.stdout.write(`\x1b[${lines}A\r\x1b[J${confirmed(message, choice.name)}\n`);
+        process.stderr.write(`\x1b[${lines}A\r\x1b[J${confirmed(message, choice.name)}\n`);
         stopKeypress();
         resolve(choice.value);
       }
@@ -149,11 +149,11 @@ export async function promptInput(options: PromptInputOptions): Promise<string> 
   let errorMsg = '';
 
   const render = () => {
-    process.stdout.write(
+    process.stderr.write(
       `\r\x1b[2K${question(message)}${def ? ` ${DIM}(${def})${RESET}` : ''} ${buf}`,
     );
     if (errorMsg) {
-      process.stdout.write(
+      process.stderr.write(
         `\n\x1b[2K  ${RED}✗ ${errorMsg}${RESET}\x1b[1A\r\x1b[${message.length + (def ? def.length + 3 : 0) + buf.length + 4}C`,
       );
     }
@@ -174,7 +174,7 @@ export async function promptInput(options: PromptInputOptions): Promise<string> 
             return;
           }
         }
-        process.stdout.write(`\r\x1b[2K${confirmed(message, val)}\n`);
+        process.stderr.write(`\r\x1b[2K${confirmed(message, val)}\n`);
         stopKeypress();
         resolve(val);
       } else if (key.name === 'backspace') {
@@ -216,7 +216,7 @@ export async function promptNumber(options: PromptNumberOptions): Promise<number
     if (Number.isInteger(n) && n >= min && n <= max) {
       return n;
     }
-    process.stdout.write(`  ${RED}✗ must be a number between ${min} and ${max}${RESET}\n`);
+    process.stderr.write(`  ${RED}✗ must be a number between ${min} and ${max}${RESET}\n`);
   }
 }
 
@@ -234,4 +234,60 @@ export async function promptConfirm(options: PromptConfirmOptions): Promise<bool
   if (!raw) return def;
   const lower = raw.trim().toLowerCase();
   return lower === 'y' || lower === 'yes';
+}
+
+export interface PromptIfMissingDeps {
+  input: (options: PromptInputOptions) => Promise<string>;
+  select: <T>(options: PromptSelectOptions<T>) => Promise<T>;
+}
+
+const defaultPromptDeps: PromptIfMissingDeps = { input: promptInput, select: promptSelect };
+
+export interface PromptIfMissingOptions<T = string> {
+  /** The supplied argument, or undefined/empty when it was omitted. */
+  value: string | undefined;
+  /** Flag shown in the non-TTY usage error, e.g. `--project <project>`. */
+  flag: string;
+  message: string;
+  /** When given, a picker is used instead of free text. */
+  choices?: SelectChoice<T>[] | (() => Promise<SelectChoice<T>[]>);
+  /** Injectable for tests; defaults to the real readline prompts. */
+  deps?: PromptIfMissingDeps;
+}
+
+/** Interactive only when stdin is a TTY and CI is not set (as in index.ts). */
+function isInteractive(): boolean {
+  return Boolean(process.stdin.isTTY) && !process.env.CI;
+}
+
+/** Fill in an omitted required argument on a TTY; fail fast with a usage error otherwise. */
+export async function promptIfMissing<T = string>(
+  options: PromptIfMissingOptions<T>,
+): Promise<string | T> {
+  if (options.value !== undefined && options.value.trim() !== '') return options.value;
+
+  if (!isInteractive()) {
+    throw new CliError(
+      `Missing required argument ${options.flag}; pass it explicitly in a non-interactive terminal`,
+      ExitCode.Usage,
+    );
+  }
+
+  const { input, select } = options.deps ?? defaultPromptDeps;
+  const supplied =
+    typeof options.choices === 'function' ? await options.choices() : options.choices;
+  if (supplied) {
+    if (supplied.length === 0) {
+      throw new CliError(`No choices available for ${options.flag}`, ExitCode.NotFound);
+    }
+    // Always show the picker even with a single choice: the menu acts as a
+    // confirmation step. Auto-picking the only choice would let destructive
+    // commands act on an implicit target without explicit user confirmation.
+    return select<T>({ message: options.message, choices: supplied });
+  }
+
+  return input({
+    message: options.message,
+    validate: (value) => value.trim().length > 0 || 'a value is required',
+  });
 }

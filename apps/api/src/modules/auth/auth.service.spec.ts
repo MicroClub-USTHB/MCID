@@ -322,14 +322,22 @@ describe('AuthService', () => {
   // ── validateSession ─────────────────────────────────────────────────────
 
   describe('validateSession', () => {
-    it('throws UnauthorizedException when session is not found', async () => {
+    it('throws UnauthorizedException with SESSION_INVALID when session is not found', async () => {
       mockSessionRepo.findByTokenWithMember.mockResolvedValue(null);
-      await expect(
-        service.validateSession('bad-token', 'proj-1'),
-      ).rejects.toThrow(UnauthorizedException);
+      const error = await service
+        .validateSession('bad-token', 'proj-1')
+        .catch((err: unknown) => err);
+      expect(error).toBeInstanceOf(UnauthorizedException);
+      expect((error as UnauthorizedException).message).toBe('Invalid session');
+      expect((error as UnauthorizedException).getResponse()).toEqual({
+        statusCode: 401,
+        error: 'Unauthorized',
+        code: 'SESSION_INVALID',
+        message: 'Invalid session',
+      });
     });
 
-    it('throws UnauthorizedException and deletes session when expired', async () => {
+    it('throws UnauthorizedException with SESSION_EXPIRED and deletes session when expired', async () => {
       const past = new Date(Date.now() - 1_000);
       mockSessionRepo.findByTokenWithMember.mockResolvedValue({
         memberId: 'u1',
@@ -339,13 +347,42 @@ describe('AuthService', () => {
       });
       mockSessionRepo.deleteByToken.mockResolvedValue(undefined);
 
-      await expect(
-        service.validateSession('exp-token', 'proj-1'),
-      ).rejects.toThrow(UnauthorizedException);
+      const error = await service
+        .validateSession('exp-token', 'proj-1')
+        .catch((err: unknown) => err);
+      expect(error).toBeInstanceOf(UnauthorizedException);
+      expect((error as UnauthorizedException).message).toBe('Session expired');
+      expect((error as UnauthorizedException).getResponse()).toEqual({
+        statusCode: 401,
+        error: 'Unauthorized',
+        code: 'SESSION_EXPIRED',
+        message: 'Session expired',
+      });
       expect(mockSessionRepo.deleteByToken).toHaveBeenCalledWith(
         'exp-token',
         'proj-1',
       );
+    });
+
+    it('throws UnauthorizedException with SESSION_INVALID when session has no member', async () => {
+      mockSessionRepo.findByTokenWithMember.mockResolvedValue({
+        memberId: 'u1',
+        expiresAt: new Date(Date.now() + 999_999_999),
+        serverId: null,
+        member: null,
+      });
+
+      const error = await service
+        .validateSession('orphan-token', 'proj-1')
+        .catch((err: unknown) => err);
+      expect(error).toBeInstanceOf(UnauthorizedException);
+      expect((error as UnauthorizedException).message).toBe('Invalid session');
+      expect((error as UnauthorizedException).getResponse()).toEqual({
+        statusCode: 401,
+        error: 'Unauthorized',
+        code: 'SESSION_INVALID',
+        message: 'Invalid session',
+      });
     });
 
     it('returns only public member fields, not the raw row', async () => {

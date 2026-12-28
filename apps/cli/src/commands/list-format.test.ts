@@ -36,6 +36,7 @@ describe('list output validation', () => {
     ['webhook', 'list'],
     ['audit', 'list'],
     ['discord-webhook', 'list', '--project', 'Portal'],
+    ['keys', 'list'],
   ])('rejects an unknown output format for %s %s', async (...command) => {
     const result = await runCli([...command, '-o', 'xml']);
     expect(result.exitCode).toBe(64);
@@ -52,6 +53,7 @@ describe('list format conflicts', () => {
     ['webhook', 'list'],
     ['audit', 'list'],
     ['discord-webhook', 'list', '--project', 'Portal'],
+    ['keys', 'list'],
   ])('rejects conflicting JSON and CSV flags for %s %s', async (...command) => {
     const result = await runCli([...command, '--json', '-o', 'csv']);
     expect(result.exitCode).toBe(64);

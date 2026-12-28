@@ -79,7 +79,7 @@ Navigate with arrow keys and press **Enter** to inspect projects, run doctor che
 Every command group follows the grammar:
 `mcid <noun> <verb> [args] [flags]`
 
-- Singular nouns: `project`, `server`, `member`, `role`, `access`, `webhook`, `sync`, `audit`, `stats`, `settings`, `dev`.
+- Singular nouns: `project`, `server`, `member`, `role`, `access`, `webhook`, `sync`, `audit`, `stats`, `settings`, `keys`, `dev`.
 - Standard verbs: `list` (alias `ls`), `get`, `create`, `update`, `delete` (alias `rm`).
 - Universal flags:
   - `--profile <name>`: Target configuration profile.

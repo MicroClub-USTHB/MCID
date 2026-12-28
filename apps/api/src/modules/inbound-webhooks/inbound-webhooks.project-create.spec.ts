@@ -3,7 +3,21 @@ import {
   ConflictException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { validateSchema } from '@mcid/form-schema';
 import { InboundWebhooksService } from './inbound-webhooks.service';
+
+jest.mock('@mcid/form-schema', () => {
+  const actual =
+    jest.requireActual<typeof import('@mcid/form-schema')>('@mcid/form-schema');
+  return {
+    ...actual,
+    validateSchema: jest.fn(actual.validateSchema),
+  };
+});
+
+const validateSchemaMock = validateSchema as jest.MockedFunction<
+  typeof validateSchema
+>;
 
 const ROLE = '700000000000000003';
 const SCHEMA = {
@@ -12,8 +26,12 @@ const SCHEMA = {
 };
 const body = (over: Record<string, unknown> = {}) =>
   ({ name: 'Hackathon', slug: 'hackathon', schema: SCHEMA, ...over }) as never;
+const projectCaller = (projectId = 'proj-1') => ({
+  kind: 'project' as const,
+  projectId,
+});
 
-describe('InboundWebhooksService.createForProject', () => {
+describe('InboundWebhooksService.create (project caller)', () => {
   let repository: Record<string, jest.Mock>;
   let audit: { insert: jest.Mock };
   let service: InboundWebhooksService;
@@ -58,12 +76,15 @@ describe('InboundWebhooksService.createForProject', () => {
     );
   });
 
+  afterEach(() => validateSchemaMock.mockClear());
+
   it('creates for the key project and returns only id, slug and the secret', async () => {
-    const res = await service.createForProject(
-      'proj-1',
+    const res = await service.create(
       body({ allowedRoleIds: [ROLE] }),
+      projectCaller(),
     );
 
+    expect(validateSchemaMock).toHaveBeenCalledTimes(1);
     expect(res).toEqual({
       id: 'wh-1',
       slug: 'hackathon',
@@ -80,9 +101,10 @@ describe('InboundWebhooksService.createForProject', () => {
 
   it('answers 422 with every schema error', async () => {
     const err = await service
-      .createForProject('proj-1', body({ schema: { version: 1 } }))
+      .create(body({ schema: { version: 1 } }), projectCaller())
       .catch((e: unknown) => e);
 
+    expect(validateSchemaMock).toHaveBeenCalledTimes(1);
     expect(err).toBeInstanceOf(UnprocessableEntityException);
     expect((err as UnprocessableEntityException).getResponse()).toMatchObject({
       errors: expect.any(Array),
@@ -92,7 +114,7 @@ describe('InboundWebhooksService.createForProject', () => {
 
   it('answers 409 for a slug the project already uses', async () => {
     repository.findBySlug.mockResolvedValue({ id: 'x' });
-    await expect(service.createForProject('proj-1', body())).rejects.toThrow(
+    await expect(service.create(body(), projectCaller())).rejects.toThrow(
       ConflictException,
     );
   });
@@ -100,14 +122,14 @@ describe('InboundWebhooksService.createForProject', () => {
   it('rejects reader roles from servers the project cannot access', async () => {
     repository.findProjectServerIds.mockResolvedValue(['other']);
     await expect(
-      service.createForProject('proj-1', body({ allowedRoleIds: [ROLE] })),
+      service.create(body({ allowedRoleIds: [ROLE] }), projectCaller()),
     ).rejects.toThrow(BadRequestException);
   });
 
   it('answers 409 once the project holds the maximum number of webhooks', async () => {
     repository.countByProject.mockResolvedValue(3);
     const err = await service
-      .createForProject('proj-1', body())
+      .create(body(), projectCaller())
       .catch((e: unknown) => e);
 
     expect(err).toBeInstanceOf(ConflictException);

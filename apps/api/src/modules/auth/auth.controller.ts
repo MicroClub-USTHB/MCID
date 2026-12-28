@@ -538,7 +538,12 @@ export class AuthController {
     description: 'Session valid — member + roles.',
     type: ValidateSessionResponseDto,
   })
-  @ApiUnauthorizedResponse({ description: 'Invalid or expired session token.' })
+  @ApiUnauthorizedResponse({
+    description:
+      'Authentication failed. `code` distinguishes API key failures ' +
+      '(`API_KEY_REQUIRED`, `API_KEY_INVALID`) from invalid or expired session tokens ' +
+      '(`SESSION_INVALID`, `SESSION_EXPIRED`).',
+  })
   @ApiBadRequestResponse({
     description: 'Invalid request body (e.g. empty token).',
   })
@@ -835,11 +840,13 @@ export class AuthController {
     summary: 'List active sessions for the current member',
     description:
       "Returns the authenticated member's non-expired sessions, including the " +
-      'client metadata captured when each session was created. Token material ' +
-      'is never returned.',
+      'client metadata captured when each session was created. A project ' +
+      'session token only sees sessions belonging to its project; an admin ' +
+      "session sees all of the member's sessions. Token material is never " +
+      'returned.',
   })
   @ApiOkResponse({
-    description: 'Active sessions for the current member.',
+    description: 'Active sessions visible to the caller.',
     type: SessionListResponseDto,
   })
   @ApiUnauthorizedResponse({
@@ -852,7 +859,10 @@ export class AuthController {
   async listSessions(
     @Req() req: RequestWithSession,
   ): Promise<SessionListResponseDto> {
-    return this.sessionLifecycleService.listActiveSessions(req.memberId);
+    return this.sessionLifecycleService.listActiveSessions(
+      req.memberId,
+      req.sessionProjectId,
+    );
   }
 
   @Delete('sessions/:sessionId')
@@ -864,15 +874,19 @@ export class AuthController {
     summary: 'Revoke a specific session',
     description:
       "Immediately revokes one of the current member's sessions. The next " +
-      'request using that token will fail. A session that does not exist or ' +
-      'belongs to another member is reported as not found.',
+      'request using that token will fail. A project session token can only ' +
+      'revoke sessions belonging to its project; an admin session can revoke ' +
+      "any of the member's sessions. A session that does not exist, belongs " +
+      "to another member, or is outside the caller's project scope is " +
+      'reported as not found.',
   })
   @ApiNoContentResponse({ description: 'Session revoked.' })
   @ApiUnauthorizedResponse({
     description: 'Missing, invalid, or expired session token.',
   })
   @ApiNotFoundResponse({
-    description: 'Session not found for the current member.',
+    description:
+      "Session not found for the current member or outside the caller's project scope.",
   })
   @ApiResponse({
     status: 429,
@@ -882,7 +896,11 @@ export class AuthController {
     @Param('sessionId') sessionId: string,
     @Req() req: RequestWithSession,
   ): Promise<void> {
-    await this.sessionLifecycleService.revokeSession(req.memberId, sessionId);
+    await this.sessionLifecycleService.revokeSession(
+      req.memberId,
+      sessionId,
+      req.sessionProjectId,
+    );
   }
 
   // ─── System Admin Login (Discord OAuth2 only) ──────────────

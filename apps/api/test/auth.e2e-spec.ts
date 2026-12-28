@@ -171,16 +171,52 @@ describeIf('/api/auth (e2e)', () => {
   // ─── POST /api/auth/validate ──────────────────────────────────
 
   describe('POST /api/auth/validate', () => {
-    it('returns 401 for unknown token', async () => {
+    it('returns 401 with API_KEY_REQUIRED when X-API-Key header is missing', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/api/auth/validate')
+        .send({ token: 'some-token' })
+        .expect(401);
+
+      expect(res.body).toMatchObject({
+        statusCode: 401,
+        error: 'Unauthorized',
+        code: 'API_KEY_REQUIRED',
+        message: 'API key is required',
+      });
+    });
+
+    it('returns 401 with API_KEY_INVALID when X-API-Key is invalid', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/api/auth/validate')
+        .set('x-api-key', 'pk_00000000.invalidsecret')
+        .send({ token: 'some-token' })
+        .expect(401);
+
+      expect(res.body).toMatchObject({
+        statusCode: 401,
+        error: 'Unauthorized',
+        code: 'API_KEY_INVALID',
+        message: 'Invalid API key',
+      });
+    });
+
+    it('returns 401 with SESSION_INVALID for unknown token', async () => {
       const { project } = await seedProjectSessionContext(
         'E2E Validate Unknown',
       );
 
-      await request(app.getHttpServer())
+      const res = await request(app.getHttpServer())
         .post('/api/auth/validate')
         .set('x-api-key', project.apiKey)
         .send({ token: 'does-not-exist-token-abc' })
         .expect(401);
+
+      expect(res.body).toMatchObject({
+        statusCode: 401,
+        error: 'Unauthorized',
+        code: 'SESSION_INVALID',
+        message: 'Invalid session',
+      });
     });
 
     it('records usage for this API-key route with the caller project and a duration', async () => {
@@ -230,11 +266,18 @@ describeIf('/api/auth (e2e)', () => {
         expiresAt: new Date(Date.now() - 60_000), // 1 minute ago
       });
 
-      await request(app.getHttpServer())
+      const res = await request(app.getHttpServer())
         .post('/api/auth/validate')
         .set('x-api-key', project.apiKey)
         .send({ token: expiredToken })
         .expect(401);
+
+      expect(res.body).toMatchObject({
+        statusCode: 401,
+        error: 'Unauthorized',
+        code: 'SESSION_EXPIRED',
+        message: 'Session expired',
+      });
     });
 
     it('returns 200 with member info for valid token', async () => {
@@ -405,6 +448,79 @@ describeIf('/api/auth (e2e)', () => {
         ipAddress: '203.0.113.7',
       });
     });
+
+    it('lists only the caller project sessions when using a project session token', async () => {
+      const adminCtx = await seedAdminContext(db);
+      const projectA = await seedTestProject(db, adminCtx.serverId, {
+        name: 'E2E Session Project A',
+      });
+      const projectB = await seedTestProject(db, adminCtx.serverId, {
+        name: 'E2E Session Project B',
+      });
+      const projectASessionId = crypto.randomUUID();
+      const projectAOtherId = crypto.randomUUID();
+      const projectBSessionId = crypto.randomUUID();
+      const expiresAt = new Date(Date.now() + 86_400_000);
+
+      await db.insert(sessions).values([
+        {
+          id: projectASessionId,
+          memberId: adminCtx.memberId,
+          projectId: projectA.id,
+          serverId: adminCtx.serverId,
+          token: hashSessionToken('project-a-session-token'),
+          expiresAt,
+        },
+        {
+          id: projectAOtherId,
+          memberId: adminCtx.memberId,
+          projectId: projectA.id,
+          serverId: adminCtx.serverId,
+          token: hashSessionToken('project-a-other-session-token'),
+          expiresAt,
+        },
+        {
+          id: projectBSessionId,
+          memberId: adminCtx.memberId,
+          projectId: projectB.id,
+          serverId: adminCtx.serverId,
+          token: hashSessionToken('project-b-session-token'),
+          expiresAt,
+        },
+      ]);
+
+      const res = await request(app.getHttpServer())
+        .get('/api/auth/sessions')
+        .set('Authorization', 'Bearer project-a-session-token')
+        .expect(200);
+
+      expect(res.body.sessions.map((s: { id: string }) => s.id).sort()).toEqual(
+        [projectASessionId, projectAOtherId].sort(),
+      );
+      for (const session of res.body.sessions) {
+        expect(session.projectId).toBe(projectA.id);
+      }
+
+      // Admin sessions still see every session for the member.
+      const [adminSession] = await db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(eq(sessions.token, hashSessionToken(adminCtx.bearerToken)));
+      const adminRes = await request(app.getHttpServer())
+        .get('/api/auth/sessions')
+        .set('Authorization', `Bearer ${adminCtx.bearerToken}`)
+        .expect(200);
+      expect(
+        adminRes.body.sessions.map((s: { id: string }) => s.id).sort(),
+      ).toEqual(
+        [
+          adminSession.id,
+          projectASessionId,
+          projectAOtherId,
+          projectBSessionId,
+        ].sort(),
+      );
+    });
   });
 
   // ─── DELETE /api/auth/sessions/:sessionId ─────────────────────
@@ -484,6 +600,78 @@ describeIf('/api/auth (e2e)', () => {
         .from(sessions)
         .where(eq(sessions.id, otherSessionId));
       expect(still).toHaveLength(1);
+    });
+
+    it('scopes revocation to the caller project for project session tokens', async () => {
+      const adminCtx = await seedAdminContext(db);
+      const projectA = await seedTestProject(db, adminCtx.serverId, {
+        name: 'E2E Revoke Project A',
+      });
+      const projectB = await seedTestProject(db, adminCtx.serverId, {
+        name: 'E2E Revoke Project B',
+      });
+      const expiresAt = new Date(Date.now() + 86_400_000);
+      const projectACallerId = crypto.randomUUID();
+      const projectATargetId = crypto.randomUUID();
+      const projectBSessionId = crypto.randomUUID();
+
+      await db.insert(sessions).values([
+        {
+          id: projectACallerId,
+          memberId: adminCtx.memberId,
+          projectId: projectA.id,
+          serverId: adminCtx.serverId,
+          token: hashSessionToken('project-a-caller-token'),
+          expiresAt,
+        },
+        {
+          id: projectATargetId,
+          memberId: adminCtx.memberId,
+          projectId: projectA.id,
+          serverId: adminCtx.serverId,
+          token: hashSessionToken('project-a-target-token'),
+          expiresAt,
+        },
+        {
+          id: projectBSessionId,
+          memberId: adminCtx.memberId,
+          projectId: projectB.id,
+          serverId: adminCtx.serverId,
+          token: hashSessionToken('project-b-target-token'),
+          expiresAt,
+        },
+      ]);
+
+      const [adminSession] = await db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(eq(sessions.token, hashSessionToken(adminCtx.bearerToken)));
+      expect(adminSession.id).not.toBe(projectACallerId);
+
+      for (const targetId of [adminSession.id, projectBSessionId]) {
+        await request(app.getHttpServer())
+          .delete(`/api/auth/sessions/${targetId}`)
+          .set('Authorization', 'Bearer project-a-caller-token')
+          .expect(404);
+
+        const still = await db
+          .select()
+          .from(sessions)
+          .where(eq(sessions.id, targetId));
+        expect(still).toHaveLength(1);
+      }
+
+      // Another session in the caller's own project can still be revoked.
+      await request(app.getHttpServer())
+        .delete(`/api/auth/sessions/${projectATargetId}`)
+        .set('Authorization', 'Bearer project-a-caller-token')
+        .expect(204);
+
+      const revoked = await db
+        .select()
+        .from(sessions)
+        .where(eq(sessions.id, projectATargetId));
+      expect(revoked).toHaveLength(0);
     });
   });
 
