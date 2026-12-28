@@ -2,6 +2,7 @@ import {
   Injectable,
   CanActivate,
   ExecutionContext,
+  HttpStatus,
   UnauthorizedException,
   BadRequestException,
   Logger,
@@ -51,13 +52,23 @@ export class ApiKeyGuard implements CanActivate {
     const apiKey = extractApiKey(request);
 
     if (!apiKey) {
-      throw new UnauthorizedException('API key is required');
+      throw new UnauthorizedException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        error: 'Unauthorized',
+        code: 'API_KEY_REQUIRED',
+        message: 'API key is required',
+      });
     }
 
     const project = await this.validateApiKey(apiKey);
 
     if (!project) {
-      throw new UnauthorizedException('Invalid API key');
+      throw new UnauthorizedException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        error: 'Unauthorized',
+        code: 'API_KEY_INVALID',
+        message: 'Invalid API key',
+      });
     }
 
     await this.touchApiKeyLastUsed(project.id);

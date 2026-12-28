@@ -8380,7 +8380,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Invalid or expired session token. */
+            /** @description Authentication failed. `code` distinguishes API key failures (`API_KEY_REQUIRED`, `API_KEY_INVALID`) from invalid or expired session tokens (`SESSION_INVALID`, `SESSION_EXPIRED`). */
             401: {
                 headers: {
                     [name: string]: unknown;

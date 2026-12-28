@@ -103,30 +103,55 @@ describe('ApiKeyGuard', () => {
 
   // ── Missing API key ──
 
-  it('throws UnauthorizedException when no API key is in the request', async () => {
+  it('throws UnauthorizedException with API_KEY_REQUIRED when no API key is in the request', async () => {
     guard = await setupGuard([]);
     const ctx = makeContext(makeRequest());
-    await expect(guard.canActivate(ctx)).rejects.toThrow(UnauthorizedException);
+    const error = await guard.canActivate(ctx).catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(UnauthorizedException);
+    expect((error as UnauthorizedException).message).toBe(
+      'API key is required',
+    );
+    expect((error as UnauthorizedException).getResponse()).toEqual({
+      statusCode: 401,
+      error: 'Unauthorized',
+      code: 'API_KEY_REQUIRED',
+      message: 'API key is required',
+    });
   });
 
   // ── Invalid API key ──
 
-  it('throws UnauthorizedException when the API key does not match any project', async () => {
+  it('throws UnauthorizedException with API_KEY_INVALID when the API key does not match any project', async () => {
     guard = await setupGuard([]); // empty DB result
     const ctx = makeContext(
       makeRequest({
         headers: { authorization: 'Bearer pk_bad.invalidsecret' },
       }),
     );
-    await expect(guard.canActivate(ctx)).rejects.toThrow(UnauthorizedException);
+    const error = await guard.canActivate(ctx).catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(UnauthorizedException);
+    expect((error as UnauthorizedException).message).toBe('Invalid API key');
+    expect((error as UnauthorizedException).getResponse()).toEqual({
+      statusCode: 401,
+      error: 'Unauthorized',
+      code: 'API_KEY_INVALID',
+      message: 'Invalid API key',
+    });
   });
 
-  it('throws UnauthorizedException when API key has wrong format (no dot)', async () => {
+  it('throws UnauthorizedException with API_KEY_INVALID when API key has wrong format (no dot)', async () => {
     guard = await setupGuard([]);
     const ctx = makeContext(
       makeRequest({ headers: { authorization: 'Bearer nodotinkey' } }),
     );
-    await expect(guard.canActivate(ctx)).rejects.toThrow(UnauthorizedException);
+    const error = await guard.canActivate(ctx).catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(UnauthorizedException);
+    expect((error as UnauthorizedException).getResponse()).toEqual({
+      statusCode: 401,
+      error: 'Unauthorized',
+      code: 'API_KEY_INVALID',
+      message: 'Invalid API key',
+    });
   });
 
   // ── Invalid server ID ──

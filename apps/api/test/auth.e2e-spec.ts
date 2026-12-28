@@ -171,16 +171,52 @@ describeIf('/api/auth (e2e)', () => {
   // ─── POST /api/auth/validate ──────────────────────────────────
 
   describe('POST /api/auth/validate', () => {
-    it('returns 401 for unknown token', async () => {
+    it('returns 401 with API_KEY_REQUIRED when X-API-Key header is missing', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/api/auth/validate')
+        .send({ token: 'some-token' })
+        .expect(401);
+
+      expect(res.body).toMatchObject({
+        statusCode: 401,
+        error: 'Unauthorized',
+        code: 'API_KEY_REQUIRED',
+        message: 'API key is required',
+      });
+    });
+
+    it('returns 401 with API_KEY_INVALID when X-API-Key is invalid', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/api/auth/validate')
+        .set('x-api-key', 'pk_00000000.invalidsecret')
+        .send({ token: 'some-token' })
+        .expect(401);
+
+      expect(res.body).toMatchObject({
+        statusCode: 401,
+        error: 'Unauthorized',
+        code: 'API_KEY_INVALID',
+        message: 'Invalid API key',
+      });
+    });
+
+    it('returns 401 with SESSION_INVALID for unknown token', async () => {
       const { project } = await seedProjectSessionContext(
         'E2E Validate Unknown',
       );
 
-      await request(app.getHttpServer())
+      const res = await request(app.getHttpServer())
         .post('/api/auth/validate')
         .set('x-api-key', project.apiKey)
         .send({ token: 'does-not-exist-token-abc' })
         .expect(401);
+
+      expect(res.body).toMatchObject({
+        statusCode: 401,
+        error: 'Unauthorized',
+        code: 'SESSION_INVALID',
+        message: 'Invalid session',
+      });
     });
 
     it('records usage for this API-key route with the caller project and a duration', async () => {
@@ -230,11 +266,18 @@ describeIf('/api/auth (e2e)', () => {
         expiresAt: new Date(Date.now() - 60_000), // 1 minute ago
       });
 
-      await request(app.getHttpServer())
+      const res = await request(app.getHttpServer())
         .post('/api/auth/validate')
         .set('x-api-key', project.apiKey)
         .send({ token: expiredToken })
         .expect(401);
+
+      expect(res.body).toMatchObject({
+        statusCode: 401,
+        error: 'Unauthorized',
+        code: 'SESSION_EXPIRED',
+        message: 'Session expired',
+      });
     });
 
     it('returns 200 with member info for valid token', async () => {

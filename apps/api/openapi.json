@@ -9147,7 +9147,7 @@
             "description": "Invalid request body (e.g. empty token)."
           },
           "401": {
-            "description": "Invalid or expired session token."
+            "description": "Authentication failed. `code` distinguishes API key failures (`API_KEY_REQUIRED`, `API_KEY_INVALID`) from invalid or expired session tokens (`SESSION_INVALID`, `SESSION_EXPIRED`)."
           },
           "429": {
             "description": "Too many validation requests — retry after a short delay."
