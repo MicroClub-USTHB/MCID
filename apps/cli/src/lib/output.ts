@@ -9,7 +9,7 @@ import { colors } from './tui.js';
 /** The remedy for a POSIX mode refusal, e.g. an existing `0644` `.env`. */
 export function chmodHint(path: string): string {
   // Quote paths a shell would split or expand, so the hint stays copy-pasteable.
-  const shown = /^[^\s'"$`\\&|;*?~<>()[\]{}]+$/.test(path)
+  const shown = /^[^\s'"$`\\&|;*?~<>()[\]{}!]+$/.test(path)
     ? path
     : `'${path.replace(/'/g, `'\\''`)}'`;
   return `hint: run chmod 600 ${shown}`;
@@ -60,6 +60,7 @@ export async function writeFileAtomically(
         // link() is atomic and fails rather than clobbering a destination
         // that appeared while the temp file was being written.
         await link(tmp, path);
+        installed = true;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
           throw new CliError(
@@ -69,7 +70,7 @@ export async function writeFileAtomically(
         }
         throw error;
       }
-      await rm(tmp, { force: true });
+      await rm(tmp, { force: true }).catch(() => undefined);
     }
     installed = true;
   } finally {
@@ -96,7 +97,16 @@ export async function writeExportFile(path: string, content: string, force = fal
     }
   }
 
-  const before = await lstat(path);
+  let before;
+  try {
+    before = await lstat(path);
+  } catch (error) {
+    // The file was deleted between the EEXIST and now; retry the exclusive write.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return writeExportFile(path, content, force);
+    }
+    throw error;
+  }
   if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1) {
     throw new CliError(
       'Export destination must be a regular file without hard links',
