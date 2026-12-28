@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { DRIZZLE } from '../../database/database.module';
+import type { DrizzleExecutor } from '../../database/database.constants';
 import * as schema from '../../database/entities';
 import {
   members,
@@ -16,8 +17,11 @@ export class IdentitiesRepository {
     @Inject(DRIZZLE) private readonly db: NodePgDatabase<typeof schema>,
   ) {}
 
-  async memberExists(memberId: string): Promise<boolean> {
-    const [row] = await this.db
+  async memberExists(
+    memberId: string,
+    executor: DrizzleExecutor = this.db,
+  ): Promise<boolean> {
+    const [row] = await executor
       .select({ id: members.id })
       .from(members)
       .where(eq(members.id, memberId))
@@ -26,8 +30,12 @@ export class IdentitiesRepository {
   }
 
   /** The member that already owns this account, if any. */
-  async findOwner(provider: string, handle: string): Promise<string | null> {
-    const [row] = await this.db
+  async findOwner(
+    provider: string,
+    handle: string,
+    executor: DrizzleExecutor = this.db,
+  ): Promise<string | null> {
+    const [row] = await executor
       .select({ memberId: memberIdentities.memberId })
       .from(memberIdentities)
       .where(
@@ -41,12 +49,15 @@ export class IdentitiesRepository {
   }
 
   /** Sets (or replaces) the member's account for a provider. */
-  async upsert(data: {
-    memberId: string;
-    provider: string;
-    handle: string;
-  }): Promise<MemberIdentity> {
-    const [row] = await this.db
+  async upsert(
+    data: {
+      memberId: string;
+      provider: string;
+      handle: string;
+    },
+    executor: DrizzleExecutor = this.db,
+  ): Promise<MemberIdentity> {
+    const [row] = await executor
       .insert(memberIdentities)
       .values(data)
       .onConflictDoUpdate({

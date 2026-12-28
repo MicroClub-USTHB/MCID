@@ -109,6 +109,13 @@ sent. `--action` filters the audit category (`auth`, `project`, `server`, `role`
 `webhook`, `member`, `sync`, `permission`, `access`). `settings get` marks each
 editable value as `env` or `override`.
 
+## Signing keys
+
+```bash
+mcid-cli keys list
+mcid-cli keys withdraw <kid>          # root only, asks for the key ID unless --yes
+```
+
 ## Inbound webhooks
 
 See [mcid-cli webhooks](/docs/cli/webhooks) for the full lifecycle: creating from a
@@ -132,4 +139,4 @@ The `dev sso` callback listener binds `127.0.0.1` only, prints and opens the aut
 URL in both modes, and times out if no callback arrives (`--timeout <seconds>`,
 default 300). The default callback port is 3100, not the API's 3000.
 
-Source: `apps/cli/src/commands/project.ts`, `apps/cli/src/commands/server.ts`, `apps/cli/src/commands/member.ts`, `apps/cli/src/commands/access.ts`, `apps/cli/src/commands/sync.ts`, `apps/cli/src/commands/ops.ts`, `apps/cli/src/commands/dev.ts`.
+Source: `apps/cli/src/commands/project.ts`, `apps/cli/src/commands/server.ts`, `apps/cli/src/commands/member.ts`, `apps/cli/src/commands/access.ts`, `apps/cli/src/commands/sync.ts`, `apps/cli/src/commands/ops.ts`, `apps/cli/src/commands/dev.ts`, `apps/cli/src/commands/keys.ts`.

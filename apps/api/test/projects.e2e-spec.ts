@@ -16,7 +16,7 @@ import {
   TestDb,
 } from './helpers/db';
 import { disableNock, enableNock } from './helpers/discord-mock';
-import { servers } from '../src/database/entities';
+import { roles, servers } from '../src/database/entities';
 
 const DB_URL = process.env.DATABASE_URL;
 const describeIf = DB_URL ? describe : describe.skip;
@@ -172,6 +172,47 @@ describeIf('/api/admin/projects (e2e)', () => {
         },
       });
       expect(res.body.inboundWebhook.submitUrl).toBeDefined();
+    });
+
+    it('returns 400 when an inbound webhook reader role is outside serverAccess', async () => {
+      const otherServerId = '987654321012345678';
+      const otherRoleId = '987654321012345679';
+      await db.insert(servers).values({
+        id: otherServerId,
+        name: 'E2E Other Server',
+        type: 'competition',
+        isMain: false,
+        isActive: true,
+        syncedAt: new Date(),
+      });
+      await db.insert(roles).values({
+        id: otherRoleId,
+        serverId: otherServerId,
+        name: 'Other Server Reader',
+        color: 0,
+        position: 1,
+        managed: false,
+      });
+
+      await request(app.getHttpServer())
+        .post(BASE)
+        .set('Authorization', auth())
+        .send({
+          name: 'Invalid Webhook Project',
+          serverAccess: [
+            { serverId: adminCtx.serverId, scopes: ['read_members'] },
+          ],
+          inboundWebhook: {
+            name: 'Registration Form',
+            slug: 'registration-form',
+            schema: {
+              version: 1,
+              fields: [{ key: 'email', type: 'string', required: true }],
+            },
+            allowedRoleIds: [otherRoleId],
+          },
+        })
+        .expect(400);
     });
 
     it('returns 400 when name is missing', async () => {

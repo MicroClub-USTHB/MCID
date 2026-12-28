@@ -302,6 +302,11 @@ export const COMMAND_EXAMPLES: Record<string, readonly string[]> = {
     'mcid-cli dev check @alice projects.read members.read --server "Micro Club"',
   ],
   'dev env': ['mcid-cli dev env --project portal', 'mcid-cli dev env --project portal --file .env'],
+  'keys list': ['mcid-cli keys list', 'mcid-cli keys list --json'],
+  'keys withdraw': [
+    'mcid-cli keys withdraw oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U',
+    'mcid-cli keys withdraw oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U --yes',
+  ],
 };
 
 /** Visible commands with no subcommands, with their space-joined path from the root. */

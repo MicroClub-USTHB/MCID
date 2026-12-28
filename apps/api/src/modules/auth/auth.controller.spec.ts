@@ -1334,28 +1334,30 @@ describe('AuthController', () => {
     expect(result).toEqual(rotated);
   });
 
-  it('listSessions delegates to sessionLifecycleService for the current member', async () => {
+  it('listSessions delegates to sessionLifecycleService for the current member and project scope', async () => {
     const payload = { sessions: [] };
     mockSessionLifecycleService.listActiveSessions.mockResolvedValue(payload);
-    const req = { memberId: 'u1', sessionToken: 't' };
+    const req = { memberId: 'u1', sessionToken: 't', sessionProjectId: 'p1' };
 
     const result = await controller.listSessions(req as any);
 
     expect(mockSessionLifecycleService.listActiveSessions).toHaveBeenCalledWith(
       'u1',
+      'p1',
     );
     expect(result).toEqual(payload);
   });
 
-  it('revokeSession delegates to sessionLifecycleService scoped to the member', async () => {
+  it('revokeSession delegates to sessionLifecycleService scoped to the member and project', async () => {
     mockSessionLifecycleService.revokeSession.mockResolvedValue(undefined);
-    const req = { memberId: 'u1', sessionToken: 't' };
+    const req = { memberId: 'u1', sessionToken: 't', sessionProjectId: 'p1' };
 
     await controller.revokeSession('sess-9', req as any);
 
     expect(mockSessionLifecycleService.revokeSession).toHaveBeenCalledWith(
       'u1',
       'sess-9',
+      'p1',
     );
   });
 

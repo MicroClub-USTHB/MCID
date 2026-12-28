@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `keys list` shows the token signing keys and their stage, and `keys withdraw <kid>` withdraws one (root only).
 - Every list command takes `--limit`, `--page`, `--all`, `-q`, `-o table|json|csv` and `--json`, including `profile list`, `audit list` and `webhook submissions`. `config show` accepts `--json`.
 - `pnpm --filter mcid-cli test:bin` tests the built bundle: both bin aliases, `--help`, the getting-started screen and the usage exit code.
 
