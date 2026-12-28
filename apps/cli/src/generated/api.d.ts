@@ -1337,7 +1337,7 @@ export interface paths {
         };
         /**
          * List active sessions for the current member
-         * @description Returns the authenticated member's non-expired sessions, including the client metadata captured when each session was created. Token material is never returned.
+         * @description Returns the authenticated member's non-expired sessions, including the client metadata captured when each session was created. A project session token only sees sessions belonging to its project; an admin session sees all of the member's sessions. Token material is never returned.
          */
         get: operations["AuthController_listSessions"];
         put?: never;
@@ -1360,7 +1360,7 @@ export interface paths {
         post?: never;
         /**
          * Revoke a specific session
-         * @description Immediately revokes one of the current member's sessions. The next request using that token will fail. A session that does not exist or belongs to another member is reported as not found.
+         * @description Immediately revokes one of the current member's sessions. The next request using that token will fail. A project session token can only revoke sessions belonging to its project; an admin session can revoke any of the member's sessions. A session that does not exist, belongs to another member, or is outside the caller's project scope is reported as not found.
          */
         delete: operations["AuthController_revokeSession"];
         options?: never;
@@ -8087,7 +8087,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Active sessions for the current member. */
+            /** @description Active sessions visible to the caller. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8137,7 +8137,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Session not found for the current member. */
+            /** @description Session not found for the current member or outside the caller's project scope. */
             404: {
                 headers: {
                     [name: string]: unknown;

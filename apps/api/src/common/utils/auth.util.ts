@@ -61,15 +61,16 @@ export function extractApiKey(request: Request): string | null {
  * (no project). Project sessions are handed to third-party project backends,
  * so they must never authenticate admin routes.
  */
-export async function validateSession(
+export async function validateSessionRecord(
   db: NodePgDatabase<typeof schema>,
   token: string,
   options: { adminOnly?: boolean } = {},
-): Promise<string> {
+): Promise<{ memberId: string; projectId: string | null }> {
   const tokenMatch = eq(schema.sessions.token, hashSessionToken(token));
   const [session] = await db
     .select({
       memberId: schema.sessions.memberId,
+      projectId: schema.sessions.projectId,
       expiresAt: schema.sessions.expiresAt,
     })
     .from(schema.sessions)
@@ -88,5 +89,13 @@ export async function validateSession(
     throw new UnauthorizedException('Session has expired');
   }
 
-  return session.memberId;
+  return { memberId: session.memberId, projectId: session.projectId ?? null };
+}
+
+export async function validateSession(
+  db: NodePgDatabase<typeof schema>,
+  token: string,
+  options: { adminOnly?: boolean } = {},
+): Promise<string> {
+  return (await validateSessionRecord(db, token, options)).memberId;
 }
