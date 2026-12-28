@@ -16,8 +16,9 @@ function run(args) {
   return spawnSync(process.execPath, [bin, ...args], {
     cwd: root,
     encoding: 'utf8',
-    // Force the non-interactive path so no test can block on a TTY prompt,
-    // and supply synthetic credentials so usage checks are reached.
+    // CI=1 makes both the interactive launcher and argument prompts take
+    // the non-interactive path, so no test can block on a TTY prompt.
+    // Synthetic credentials let usage checks be reached without a server.
     env: {
       ...process.env,
       CI: '1',
