@@ -64,7 +64,7 @@ A request goes through these steps, in this order:
 
 | Caller | Credential | Guard | What it proves |
 | --- | --- | --- | --- |
-| A project backend | API key in `X-API-Key` (or as a Bearer token) | `ApiKeyGuard` | Which project is calling. Access is then scoped per project and server. |
+| A project backend | API key in `X-API-Key` | `ApiKeyGuard` | Which project is calling. Access is then scoped per project and server. |
 | A member | Session token as a Bearer token | `SessionGuard` | Which member is calling. Any valid session works, including one issued to a project at login. |
 | A system admin | The `admin_session` cookie, or a Bearer token | `AdminAccessGuard` | A member, with a session from the admin login (not a project's), whose level on the endpoint's resource reaches the level the endpoint declares. |
 

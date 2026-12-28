@@ -109,13 +109,48 @@ describe('ApiKeyGuard', () => {
     await expect(guard.canActivate(ctx)).rejects.toThrow(UnauthorizedException);
   });
 
+  it('throws UnauthorizedException with X-API-Key hint when only Bearer token is sent', async () => {
+    guard = await setupGuard([]);
+    const ctx = makeContext(
+      makeRequest({
+        headers: { authorization: 'Bearer pk_bad.invalidsecret' },
+      }),
+    );
+    await expect(guard.canActivate(ctx)).rejects.toThrow(
+      new UnauthorizedException(
+        'API key must be sent in the X-API-Key header, not Authorization: Bearer',
+      ),
+    );
+  });
+
+  it('throws BadRequestException (api_key_in_query) when ?apiKey= is present', async () => {
+    guard = await setupGuard([]);
+    const ctx = makeContext(
+      makeRequest({
+        query: { apiKey: 'pk_bad.invalidsecret' },
+      }),
+    );
+    let caught: unknown;
+    try {
+      await guard.canActivate(ctx);
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(BadRequestException);
+    expect((caught as BadRequestException).getResponse()).toMatchObject({
+      statusCode: 400,
+      error: 'api_key_in_query',
+      message: expect.stringContaining('X-API-Key'),
+    });
+  });
+
   // ── Invalid API key ──
 
   it('throws UnauthorizedException when the API key does not match any project', async () => {
     guard = await setupGuard([]); // empty DB result
     const ctx = makeContext(
       makeRequest({
-        headers: { authorization: 'Bearer pk_bad.invalidsecret' },
+        headers: { 'x-api-key': 'pk_bad.invalidsecret' },
       }),
     );
     await expect(guard.canActivate(ctx)).rejects.toThrow(UnauthorizedException);
@@ -124,7 +159,7 @@ describe('ApiKeyGuard', () => {
   it('throws UnauthorizedException when API key has wrong format (no dot)', async () => {
     guard = await setupGuard([]);
     const ctx = makeContext(
-      makeRequest({ headers: { authorization: 'Bearer nodotinkey' } }),
+      makeRequest({ headers: { 'x-api-key': 'nodotinkey' } }),
     );
     await expect(guard.canActivate(ctx)).rejects.toThrow(UnauthorizedException);
   });
@@ -181,7 +216,7 @@ describe('ApiKeyGuard', () => {
     guard = module.get(ApiKeyGuard);
 
     const req = makeRequest({
-      headers: { authorization: `Bearer ${fullKey}` },
+      headers: { 'x-api-key': `${fullKey}` },
       params: { serverId: 'not-a-snowflake' },
     });
     await expect(guard.canActivate(makeContext(req))).rejects.toThrow(
@@ -243,7 +278,7 @@ describe('ApiKeyGuard', () => {
     guard = module.get(ApiKeyGuard);
 
     const req = makeRequest({
-      headers: { authorization: `Bearer ${fullKey}` },
+      headers: { 'x-api-key': `${fullKey}` },
     });
     const ctx = makeContext(req);
     const result = await guard.canActivate(ctx);
@@ -302,7 +337,7 @@ describe('ApiKeyGuard', () => {
     await guard.canActivate(
       makeContext(
         makeRequest({
-          headers: { authorization: `Bearer ${fullKey}` },
+          headers: { 'x-api-key': `${fullKey}` },
         }),
       ),
     );
@@ -369,10 +404,10 @@ describe('ApiKeyGuard', () => {
     guard = module.get(ApiKeyGuard);
 
     const firstRequest = makeRequest({
-      headers: { authorization: `Bearer ${fullKey}` },
+      headers: { 'x-api-key': `${fullKey}` },
     });
     const secondRequest = makeRequest({
-      headers: { authorization: `Bearer ${fullKey}` },
+      headers: { 'x-api-key': `${fullKey}` },
     });
 
     await guard.canActivate(makeContext(firstRequest));
@@ -432,7 +467,7 @@ describe('ApiKeyGuard', () => {
 
     await guard.canActivate(
       makeContext({
-        headers: { authorization: `Bearer ${fullKey}` },
+        headers: { 'x-api-key': `${fullKey}` },
         params: { serverId: '123456789012345678' },
       }),
     );
@@ -462,7 +497,7 @@ describe('ApiKeyGuard', () => {
     await guard.canActivate(
       makeContext(
         makeRequest({
-          headers: { authorization: `Bearer ${fullKey}` },
+          headers: { 'x-api-key': `${fullKey}` },
           body: { serverId: '123456789012345678' },
         }),
       ),
@@ -491,7 +526,7 @@ describe('ApiKeyGuard', () => {
 
     await guard.canActivate(
       makeContext({
-        headers: { authorization: `Bearer ${fullKey}` },
+        headers: { 'x-api-key': `${fullKey}` },
         params: { serverId: '123456789012345678' },
       }),
     );
@@ -563,7 +598,7 @@ describe('ApiKeyGuard', () => {
     guard = module.get(ApiKeyGuard);
 
     const req = makeRequest({
-      headers: { authorization: `Bearer ${fullKey}` },
+      headers: { 'x-api-key': `${fullKey}` },
       params: { serverId: '123456789012345678' }, // valid snowflake
     });
     await expect(guard.canActivate(makeContext(req))).rejects.toThrow(

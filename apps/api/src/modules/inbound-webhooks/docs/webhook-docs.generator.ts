@@ -309,9 +309,7 @@ export function renderMarkdown(input: WebhookDocsInput): string {
   md.push('| --- | --- |');
   md.push(`| Endpoint | \`POST ${url}\` |`);
   md.push(`| Webhook ID | \`${input.id}\` |`);
-  md.push(
-    `| Authentication | Project API key (\`Authorization: Bearer <key>\`) |`,
-  );
+  md.push(`| Authentication | Project API key (\`X-API-Key: <key>\`) |`);
   md.push(
     `| Signature | ${input.requireSignature ? '**required**' : 'not required'} |`,
   );
@@ -422,7 +420,7 @@ export function renderMarkdown(input: WebhookDocsInput): string {
     md.push("  method: 'POST',");
     md.push('  headers: {');
     md.push("    'Content-Type': 'application/json',");
-    md.push('    Authorization: `Bearer ${process.env.MCID_API_KEY}`,');
+    md.push("    'X-API-Key': process.env.MCID_API_KEY,");
     md.push("    'X-MCID-Signature': `t=${t},v1=${v1}`,");
     md.push('  },');
     md.push('  body, // the same string that was signed');
@@ -447,9 +445,7 @@ export function renderMarkdown(input: WebhookDocsInput): string {
     md.push('    data=body,  # the same bytes that were signed');
     md.push('    headers={');
     md.push('        "Content-Type": "application/json",');
-    md.push(
-      '        "Authorization": f"Bearer {os.environ[\'MCID_API_KEY\']}",',
-    );
+    md.push('        "X-API-Key": os.environ[\'MCID_API_KEY\'],');
     md.push('        "X-MCID-Signature": f"t={t},v1={v1}",');
     md.push('    },');
     md.push(')');
@@ -463,7 +459,7 @@ export function renderMarkdown(input: WebhookDocsInput): string {
     md.push('```bash');
     md.push(`curl -X POST '${url}' \\`);
     md.push("  -H 'Content-Type: application/json' \\");
-    md.push('  -H "Authorization: Bearer $MCID_API_KEY" \\');
+    md.push('  -H "X-API-Key: $MCID_API_KEY" \\');
     // A single quote would end the shell string; '\\'' closes, escapes, reopens.
     md.push(`  -d '${compactJson.replace(/'/g, `'\\''`)}'`);
     md.push('```');
@@ -741,8 +737,9 @@ export function renderOpenApi(
     components: {
       securitySchemes: {
         apiKey: {
-          type: 'http',
-          scheme: 'bearer',
+          type: 'apiKey',
+          in: 'header',
+          name: 'X-API-Key',
           description: 'Project API key',
         },
       },

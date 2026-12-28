@@ -360,21 +360,66 @@ describe('AuditLoggingMiddleware', () => {
     expect(repo.insert).not.toHaveBeenCalled();
   });
 
-  it('treats a dotted bearer value as an API key and stores only the prefix', () => {
+  it('treats a Bearer token as a session credential rather than an API key', () => {
     run({
       method: 'GET',
       url: '/api/members/123',
       statusCode: 401,
       headers: { authorization: 'Bearer pk_abc123.secret' },
-      locals: { authFailureReason: 'Invalid API key' },
+      locals: {
+        authFailureReason:
+          'API key must be sent in the X-API-Key header, not Authorization: Bearer',
+      },
     });
     expect(repo.insert).toHaveBeenCalledTimes(1);
     const entry = repo.insert.mock.calls[0][0];
     expect(entry).toMatchObject({
-      action: 'api_key_rejected',
-      details: { reason: 'Invalid API key', attemptedActor: 'pk_abc123' },
+      action: 'session_rejected',
+      details: {
+        reason:
+          'API key must be sent in the X-API-Key header, not Authorization: Bearer',
+        attemptedActor: null,
+      },
     });
     expect(JSON.stringify(entry)).not.toContain('secret');
+  });
+
+  it('strips query strings (including ?apiKey=) from usage rows and audit logs', () => {
+    run({
+      method: 'GET',
+      url: '/api/servers/123/members?apiKey=pk_abc123.supersecretvalue&limit=10',
+      statusCode: 400,
+    });
+    expect(repo.insert).not.toHaveBeenCalled();
+    expect(service.recordUsage).toHaveBeenCalledWith(
+      'GET',
+      '/servers/123/members',
+      400,
+      expect.any(Number),
+      undefined,
+    );
+    expect(JSON.stringify(service.recordUsage.mock.calls)).not.toContain(
+      'supersecretvalue',
+    );
+
+    run({
+      method: 'POST',
+      url: '/api/admin/projects?apiKey=pk_abc123.supersecretvalue',
+      statusCode: 201,
+    });
+    const auditEntry = repo.insert.mock.calls[0][0];
+    expect(auditEntry.details).toMatchObject({
+      method: 'POST',
+      path: '/admin/projects',
+    });
+    expect(JSON.stringify(auditEntry)).not.toContain('supersecretvalue');
+    expect(service.recordUsage).toHaveBeenLastCalledWith(
+      'POST',
+      '/admin/projects',
+      201,
+      expect.any(Number),
+      undefined,
+    );
   });
 
   it('forwards the request duration and the authenticated project id for non-admin routes', () => {

@@ -46,18 +46,31 @@ describe('extractBearerToken', () => {
 // ── extractApiKey ─────────────────────────────────────────────────────────
 
 describe('extractApiKey', () => {
-  it('prefers Authorization: Bearer over X-API-Key and query param', () => {
+  it('returns the key from X-API-Key header', () => {
+    const req = fakeRequest({
+      headers: { 'x-api-key': 'header-key' },
+    });
+    expect(extractApiKey(req)).toBe('header-key');
+  });
+
+  it('ignores Authorization: Bearer and reads X-API-Key when both are present', () => {
     const req = fakeRequest({
       headers: {
         authorization: 'Bearer bearer-key',
         'x-api-key': 'header-key',
       },
-      query: { apiKey: 'query-key' } as any,
     });
-    expect(extractApiKey(req)).toBe('bearer-key');
+    expect(extractApiKey(req)).toBe('header-key');
   });
 
-  it('falls back to X-API-Key header when no Bearer', () => {
+  it('returns null when only Authorization: Bearer is present', () => {
+    const req = fakeRequest({
+      headers: { authorization: 'Bearer bearer-key' },
+    });
+    expect(extractApiKey(req)).toBeNull();
+  });
+
+  it('ignores ?apiKey= query param and reads X-API-Key when both are present', () => {
     const req = fakeRequest({
       headers: { 'x-api-key': 'header-key' },
       query: { apiKey: 'query-key' } as any,
@@ -65,12 +78,12 @@ describe('extractApiKey', () => {
     expect(extractApiKey(req)).toBe('header-key');
   });
 
-  it('falls back to query param when no Bearer and no header', () => {
+  it('returns null when only ?apiKey= query param is present', () => {
     const req = fakeRequest({
       headers: {},
       query: { apiKey: 'query-key' } as any,
     });
-    expect(extractApiKey(req)).toBe('query-key');
+    expect(extractApiKey(req)).toBeNull();
   });
 
   it('returns null when no API key is present anywhere', () => {

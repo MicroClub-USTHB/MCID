@@ -36,20 +36,13 @@ export function extractSessionToken(request: Request): string | null {
 }
 
 /**
- * Extracts an API key from the request.
- * Checks in order:
- *   1. Authorization: Bearer <key>
- *   2. X-API-Key header
- *   3. ?apiKey= query param
+ * Extracts an API key from the `X-API-Key` request header.
  *
  * Used by ApiKeyGuard.
  */
 export function extractApiKey(request: Request): string | null {
-  const bearer = extractBearerToken(request);
-  if (bearer) return bearer;
-
-  const apiKey = request.headers['x-api-key'] || request.query.apiKey;
-  return typeof apiKey === 'string' ? apiKey : null;
+  const apiKey = request.headers['x-api-key'];
+  return typeof apiKey === 'string' && apiKey.length > 0 ? apiKey : null;
 }
 
 /**
