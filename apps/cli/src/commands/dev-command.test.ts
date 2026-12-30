@@ -108,6 +108,30 @@ describe('dev env --file', () => {
     expect(result.requests).toHaveLength(0);
   });
 
+  it('updates only the MCID variables of an existing .env', async () => {
+    const tmp = await mkdtemp(join(tmpdir(), 'mcid-env-merge-'));
+    const target = join(tmp, '.env');
+    await writeFile(
+      target,
+      'DATABASE_URL=postgres://db\n\nexport MCID_API_KEY=old\nMCID_REDIRECT_URI=https://app.example/cb\n',
+      { mode: 0o600 },
+    );
+
+    const result = await runCli(
+      ['dev', 'env', '--file', target, '--api-key', 'mcid_live_supersecret'],
+      { routes: baseRoutes() },
+    );
+
+    expect(result.exitCode).toBe(0);
+    const content = await readFile(target, 'utf8');
+    expect(content).toContain('DATABASE_URL=postgres://db\n\n');
+    expect(content).toContain('export MCID_API_KEY=mcid_live_supersecret\n');
+    expect(content).toContain('MCID_REDIRECT_URI=https://app.example/cb\n');
+    expect(content).toMatch(/^MCID_API_URL=.+\/api$/m);
+    expect(content).not.toContain('MCID_API_KEY=old');
+    expect(content).not.toContain('localhost:3000/callback');
+  });
+
   it.skipIf(process.platform === 'win32')(
     'refuses an existing non-private .env without wiping it',
     async () => {

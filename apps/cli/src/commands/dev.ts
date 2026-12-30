@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { Command } from 'commander';
 import { openBrowser } from '../browser.js';
 import { configPath, loadConfig, normalizeBaseUrl, resolveProfileName } from '../config.js';
@@ -510,14 +510,18 @@ export function registerDevCommand(program: Command): void {
           const keyInfo = await resolveProjectKey(options.apiKey, options.profile, options.project);
           const baseUrl = keyInfo.baseUrl || (await resolveApiBaseUrl(options.profile));
 
+          const apiUrl = `${baseUrl}/api`;
           const envBlock = [
-            `MCID_API_URL=${baseUrl}/api`,
+            `MCID_API_URL=${apiUrl}`,
             `MCID_API_KEY=${keyInfo.apiKey}`,
             `MCID_REDIRECT_URI=http://localhost:3000/callback`,
           ].join('\n');
 
           if (options.file) {
-            await writeExportFile(options.file, `${envBlock}\n`, true);
+            const content = (await isFileDescriptorPath(options.file))
+              ? `${envBlock}\n`
+              : await mergeEnvFile(options.file, apiUrl, keyInfo.apiKey);
+            await writeExportFile(options.file, content, true);
             if (!(await isFileDescriptorPath(options.file))) {
               printSuccess(`Wrote project configuration to ${options.file}`);
             }
@@ -529,6 +533,40 @@ export function registerDevCommand(program: Command): void {
         }
       },
     );
+}
+
+/**
+ * Returns the text of the `.env` at `path` with the MCID variables set and every
+ * other line kept. An existing redirect URI is kept: the CLI only knows the
+ * local default.
+ */
+async function mergeEnvFile(path: string, apiUrl: string, apiKey: string): Promise<string> {
+  // Pipes and devices have nothing to keep, and reading a pipe would block.
+  const isFile = await stat(path).then(
+    (found) => found.isFile(),
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return false;
+      throw error;
+    },
+  );
+  let content = isFile ? await readFile(path, 'utf8') : '';
+  const missing: string[] = [];
+  const variables = [
+    { name: 'MCID_API_URL', value: apiUrl, overwrite: true },
+    { name: 'MCID_API_KEY', value: apiKey, overwrite: true },
+    { name: 'MCID_REDIRECT_URI', value: 'http://localhost:3000/callback', overwrite: false },
+  ];
+  for (const { name, value, overwrite } of variables) {
+    const line = new RegExp(`^([ \\t]*(?:export[ \\t]+)?)${name}[ \\t]*=.*$`, 'gm');
+    if (content.search(line) === -1) {
+      missing.push(`${name}=${value}\n`);
+    } else if (overwrite) {
+      content = content.replace(line, (_, prefix: string) => `${prefix}${name}=${value}`);
+    }
+  }
+  if (missing.length === 0) return content;
+  if (content && !content.endsWith('\n')) content += '\n';
+  return content + missing.join('');
 }
 
 export async function resolveProjectKey(
