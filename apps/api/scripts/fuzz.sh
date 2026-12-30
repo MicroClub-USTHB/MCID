@@ -123,31 +123,6 @@ docker compose -f "$COMPOSE_FILE" --profile fuzz run --rm fuzzer \
   ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} \
   2>&1 | tee "$REPORT_DIR/schemathesis-${MODE}-$(date +%Y%m%d-%H%M%S).log" || EXIT_CODE=$?
 
-# ─── Filter Results ───────────────────────────────────────────────────────────
-# Find the latest junit report
-LATEST_JUNIT=$(ls -t "$REPORT_DIR"/junit-*.xml 2>/dev/null | head -1 || true)
-FILTER_SCRIPT="./scripts/fuzz-filter.py"
-
-if [[ -n "$LATEST_JUNIT" && -f "$LATEST_JUNIT" ]]; then
-  if [[ -x "$FILTER_SCRIPT" ]]; then
-    echo ""
-    echo "──────────────────────────────────────────────────────────"
-    echo "  Filtering results to ignore Node.js transport rejections..."
-    echo "──────────────────────────────────────────────────────────"
-    echo ""
-
-    # Run the filter script
-    FILTER_EXIT=0
-    "$FILTER_SCRIPT" "$LATEST_JUNIT" || FILTER_EXIT=$?
-
-    # Override exit code with filter result
-    EXIT_CODE=$FILTER_EXIT
-  else
-    echo ""
-    echo "    Note: $FILTER_SCRIPT not found; skipping result filter."
-  fi
-fi
-
 # ─── Summary ──────────────────────────────────────────────────────────────────
 echo ""
 echo "══════════════════════════════════════════════════════════"
