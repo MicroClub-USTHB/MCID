@@ -121,7 +121,7 @@ docker compose -f "$COMPOSE_FILE" --profile fuzz run --rm fuzzer \
   --request-timeout=10 \
   --force-color \
   ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} \
-  2>&1 | tee "$REPORT_DIR/schemathesis-${MODE}-$(date +%Y%m%d-%H%M%S).log" || EXIT_CODE=${PIPESTATUS[0]}
+  2>&1 | tee "$REPORT_DIR/schemathesis-${MODE}-$(date +%Y%m%d-%H%M%S).log" || EXIT_CODE=$?
 
 # ─── Filter Results ───────────────────────────────────────────────────────────
 # Find the latest junit report
