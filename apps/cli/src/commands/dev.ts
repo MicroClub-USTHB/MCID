@@ -1,12 +1,22 @@
 import { randomBytes } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { Command } from 'commander';
 import { openBrowser } from '../browser.js';
 import { configPath, loadConfig, normalizeBaseUrl, resolveProfileName } from '../config.js';
 import { defaultKeyProvider } from '../crypto-store.js';
 import { CliError, ExitCode, exitWithError } from '../errors.js';
 import { ApiClient } from '../lib/client.js';
-import { formatDate, printJson, printKeyValue, printSuccess } from '../lib/output.js';
+import {
+  formatDate,
+  printJson,
+  printKeyValue,
+  printSuccess,
+  writeExportFile,
+  isFileDescriptorPath,
+  isNotPrivate,
+  chmodHint,
+} from '../lib/output.js';
+import { envLinePattern } from '../lib/env-file.js';
 import { resolveMember, resolveProject, resolveServer } from '../lib/resolver.js';
 import { startCallbackListener } from '../login-flow.js';
 import { promptConfirm } from '../lib/prompts.js';
@@ -495,23 +505,36 @@ export function registerDevCommand(program: Command): void {
     .description('Print or write the .env block for a project')
     .option('--project <project>', 'Project name or ID')
     .option('--file <path>', 'Destination .env file')
+    .option('--force', 'Update a file that is not mode 0600, and set that mode')
     .option('--api-key <key>', 'Project API key')
     .option('--profile <name>', 'Profile to use')
     .action(
-      async (options: { project?: string; file?: string; apiKey?: string; profile?: string }) => {
+      async (options: {
+        project?: string;
+        file?: string;
+        apiKey?: string;
+        profile?: string;
+        force?: boolean;
+      }) => {
         try {
           const keyInfo = await resolveProjectKey(options.apiKey, options.profile, options.project);
           const baseUrl = keyInfo.baseUrl || (await resolveApiBaseUrl(options.profile));
 
+          const apiUrl = `${baseUrl}/api`;
           const envBlock = [
-            `MCID_API_URL=${baseUrl}/api`,
+            `MCID_API_URL=${apiUrl}`,
             `MCID_API_KEY=${keyInfo.apiKey}`,
             `MCID_REDIRECT_URI=http://localhost:3000/callback`,
           ].join('\n');
 
           if (options.file) {
-            await writeFile(options.file, `${envBlock}\n`, { encoding: 'utf8', mode: 0o600 });
-            printSuccess(`Wrote project configuration to ${options.file}`);
+            const content = (await isFileDescriptorPath(options.file))
+              ? `${envBlock}\n`
+              : await mergeEnvFile(options.file, apiUrl, keyInfo.apiKey, Boolean(options.force));
+            await writeExportFile(options.file, content, true);
+            if (!(await isFileDescriptorPath(options.file))) {
+              printSuccess(`Wrote project configuration to ${options.file}`);
+            }
           } else {
             process.stdout.write(`${envBlock}\n`);
           }
@@ -520,6 +543,49 @@ export function registerDevCommand(program: Command): void {
         }
       },
     );
+}
+
+/**
+ * Returns the text of the `.env` at `path` with the MCID variables set and every
+ * other line kept. An existing redirect URI is kept: the CLI only knows the
+ * local default. A file that is not mode 0600 needs `force`, because saving
+ * it changes its mode.
+ */
+async function mergeEnvFile(
+  path: string,
+  apiUrl: string,
+  apiKey: string,
+  force: boolean,
+): Promise<string> {
+  // Pipes and devices have nothing to keep, and reading a pipe would block.
+  const found = await stat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return undefined;
+    throw error;
+  });
+  if (found?.isFile() && isNotPrivate(found.mode) && !force) {
+    throw new CliError(
+      `"${path}" does not have mode 0600; pass --force to update it and set that mode\n  ${chmodHint(path)}`,
+      ExitCode.Rejected,
+    );
+  }
+  let content = found?.isFile() ? await readFile(path, 'utf8') : '';
+  const missing: string[] = [];
+  const variables = [
+    { name: 'MCID_API_URL', value: apiUrl, overwrite: true },
+    { name: 'MCID_API_KEY', value: apiKey, overwrite: true },
+    { name: 'MCID_REDIRECT_URI', value: 'http://localhost:3000/callback', overwrite: false },
+  ];
+  for (const { name, value, overwrite } of variables) {
+    const line = envLinePattern(name);
+    if (content.search(line) === -1) {
+      missing.push(`${name}=${value}\n`);
+    } else if (overwrite) {
+      content = content.replace(line, (_, prefix: string) => `${prefix}${name}=${value}`);
+    }
+  }
+  if (missing.length === 0) return content;
+  if (content && !content.endsWith('\n')) content += '\n';
+  return content + missing.join('');
 }
 
 export async function resolveProjectKey(

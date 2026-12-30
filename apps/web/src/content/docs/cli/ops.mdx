@@ -30,7 +30,14 @@ mcid-cli audit export --action access --since 7d --file access-audit.csv
 Dates accept an ISO timestamp, or a relative value such as `30m`, `24h` or `7d`.
 `audit export` takes the same `--actor`, `--action`, `--since` and `--until` filters as
 `audit list`. The `--action` value is the audit category: `auth`, `project`, `server`,
-`role`, `webhook`, `member`, `sync`, `permission` or `access`.
+`role`, `webhook`, `member`, `sync`, `permission` or `access`. Report exports refuse to replace
+files without `--force`. With `--force`, a file
+that is not mode `0600` on POSIX is also set to `0600`, and the command says so. Only the
+file's owner can do that, so another user's file is refused. Symlinks to regular files are followed and symlinks to missing files are
+refused. A device or a pipe, such as `/dev/stdout`, is written to directly. A file that
+cannot be replaced, such as a single bind mount or one in a folder you cannot write, is
+rewritten in place, so a process killed mid-write can leave it partial. The mode check
+is best-effort, concurrent writers are not locked out and Windows ACLs are not checked.
 
 ## Statistics
 
@@ -71,7 +78,7 @@ Use `-o` or `--output <format>` to choose `csv` or `json`; the default format is
 
 The `--server` option scopes `members` and `growth` exports and is required for `roles` exports. It is ignored for `servers` and `cross-server` exports.
 
-By default, the CLI generates a filename in the format `stats-<type>-<YYYY-MM-DD>.<format>`. Use `--file` to choose a different destination and `--force` to overwrite an existing file.
+By default, the CLI generates a filename in the format `stats-<type>-<YYYY-MM-DD>.<format>`. Use `--file` to choose a different destination and `--force` to overwrite an existing file. Exports are written owner-only and atomically; pass `--file /dev/stdout --force` to pipe the output.
 
 ## Settings
 

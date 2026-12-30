@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cleanupCliTest, json, runCli } from '../test-support/cli-harness.js';
 import { baseRoutes, WEBHOOK_ID } from '../test-support/fixtures.js';
+import { expectOwnerOnlyMode } from '../test-support/fs.js';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -49,15 +50,18 @@ describe('webhook submissions', () => {
 });
 
 describe('webhook submissions export (nested grammar)', () => {
+  const emptyPage = () =>
+    baseRoutes({
+      [`GET /inbound-webhooks/${WEBHOOK_ID}/submissions`]: () =>
+        json({ submissions: [], total: 0, limit: 200, offset: 0 }),
+    });
+
   it('runs the export when invoked as two tokens: submissions export <webhook>', async () => {
     const target = join(await mkdtemp(join(tmpdir(), 'mcid-export-')), 'subs.csv');
     const result = await runCli(
       ['webhook', 'submissions', 'export', 'contact-form', '--file', target],
       {
-        routes: baseRoutes({
-          [`GET /inbound-webhooks/${WEBHOOK_ID}/submissions`]: () =>
-            json({ submissions: [], total: 0, limit: 200, offset: 0 }),
-        }),
+        routes: emptyPage(),
       },
     );
 
@@ -68,7 +72,37 @@ describe('webhook submissions export (nested grammar)', () => {
       result.requests.some((r) => r.path === `/inbound-webhooks/${WEBHOOK_ID}/submissions`),
     ).toBe(true);
     expect(result.stdout).toContain('Exported');
+    await expectOwnerOnlyMode(target);
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'refuses to overwrite an existing export without --force and overwrites it with --force',
+    async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'mcid-export-guard-'));
+      try {
+        const target = join(dir, 'subs.csv');
+        await writeFile(target, 'old export', { mode: 0o600 });
+
+        const refused = await runCli(
+          ['webhook', 'submissions', 'export', 'contact-form', '--file', target],
+          { routes: emptyPage() },
+        );
+        expect(refused.exitCode).not.toBe(0);
+        expect(refused.stderr).toContain('--force');
+        expect(await readFile(target, 'utf8')).toBe('old export');
+
+        const forced = await runCli(
+          ['webhook', 'submissions', 'export', 'contact-form', '--file', target, '--force'],
+          { routes: emptyPage() },
+        );
+        expect(forced.exitCode).toBe(0);
+        expect(await readFile(target, 'utf8')).toBe('');
+        await expectOwnerOnlyMode(target);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe('webhook watch', () => {

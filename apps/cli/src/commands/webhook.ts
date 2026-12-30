@@ -1,5 +1,4 @@
 import { readFile, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
 import { Command } from 'commander';
 import { configPath, loadConfig, resolveProfileName } from '../config.js';
 import { defaultKeyProvider, decrypt, webhookSecretContext } from '../crypto-store.js';
@@ -17,6 +16,8 @@ import {
   printSuccess,
   printTable,
   toCsv,
+  writeExportFile,
+  isFileDescriptorPath,
 } from '../lib/output.js';
 import { resolveWebhook } from '../lib/resolver.js';
 import { parseSince } from '../lib/time.js';
@@ -550,15 +551,11 @@ export function registerWebhookCommand(program: Command): void {
             options.file ||
             `submissions-${resolved.slug}-${new Date().toISOString().slice(0, 10)}.${format}`;
 
-          if (options.file && !options.force && existsSync(options.file)) {
-            throw new CliError(
-              `File "${options.file}" already exists\n  hint: pass --force to overwrite`,
-              ExitCode.Rejected,
-            );
-          }
           // Submissions can hold personal information: owner-only mode.
-          await writeFile(target, content, { encoding: 'utf8', mode: 0o600 });
-          printSuccess(`Exported ${flattened.length} submission(s) to ${target}`);
+          await writeExportFile(target, content, options.force);
+          if (!(await isFileDescriptorPath(target))) {
+            printSuccess(`Exported ${flattened.length} submission(s) to ${target}`);
+          }
         } catch (err) {
           exitWithError('webhook submissions export', err);
         }

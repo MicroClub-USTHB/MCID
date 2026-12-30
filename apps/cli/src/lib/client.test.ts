@@ -67,6 +67,18 @@ describe('ApiClient', () => {
     }
   });
 
+  it('names the base URL when MCID cannot be reached', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('connection refused');
+      }),
+    );
+    await expect(new ApiClient(session).get('/admin/projects')).rejects.toMatchObject({
+      message: expect.stringContaining('Could not reach MCID at http://localhost:3000'),
+    });
+  });
+
   it('omits query values from successful debug logs', async () => {
     stubFetch(new Response('{}', { headers: { 'content-type': 'application/json' } }));
     const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);

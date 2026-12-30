@@ -1,6 +1,8 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, open, realpath, stat } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { Command } from 'commander';
-import { CliError, ExitCode, exitWithError } from '../errors.js';
+import { CliError, ExitCode, exitWithError, stripControlCharacters } from '../errors.js';
 import {
   isProjectKeyActive,
   normalizeAccessMatrix,
@@ -20,8 +22,14 @@ import {
   printQuiet,
   printSuccess,
   printTable,
+  assertCanSetMode,
+  chmodHint,
+  isNotPrivate,
+  reportModeChange,
   toCsv,
+  writeFileAtomically,
 } from '../lib/output.js';
+import { envLinePattern } from '../lib/env-file.js';
 import {
   addFullListOptions,
   addListPaging,
@@ -51,6 +59,137 @@ interface ProjectRecord {
   createdAt?: string;
   updatedAt?: string;
   serversCount?: number;
+}
+
+interface EnvDestination {
+  exists: boolean;
+  /** Resolved target path, so writing through a symlink updates its target. */
+  path: string;
+  content: string;
+  dev?: number;
+  ino?: number;
+  mode?: number;
+}
+
+/** Check before project creation so a predictable file error cannot strand a key. */
+async function inspectEnvDestination(path: string, force: boolean): Promise<EnvDestination> {
+  let fileStat;
+  try {
+    fileStat = await lstat(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      let parentStat;
+      try {
+        parentStat = await stat(dirname(path));
+      } catch (parentError) {
+        const code = (parentError as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT' || code === 'ENOTDIR') {
+          throw new CliError(
+            `Environment output directory "${dirname(path)}" does not exist`,
+            ExitCode.Rejected,
+          );
+        }
+        throw parentError;
+      }
+      if (!parentStat.isDirectory()) {
+        throw new CliError(
+          `Environment output parent "${dirname(path)}" is not a directory`,
+          ExitCode.Rejected,
+        );
+      }
+      return { exists: false, path, content: '' };
+    }
+    throw error;
+  }
+
+  let targetPath = path;
+  if (fileStat.isSymbolicLink()) {
+    try {
+      targetPath = await realpath(path);
+      fileStat = await stat(targetPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new CliError(
+          `Environment output "${path}" is a symlink to a missing file`,
+          ExitCode.Rejected,
+        );
+      }
+      throw error;
+    }
+  }
+  if (!fileStat.isFile()) {
+    throw new CliError('Environment output must be a regular file', ExitCode.Rejected);
+  }
+  const handle = await open(targetPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const opened = await handle.stat();
+    if (!opened.isFile() || opened.ino !== fileStat.ino || opened.dev !== fileStat.dev) {
+      throw new CliError('Environment file changed during validation', ExitCode.Rejected);
+    }
+    const content = await handle.readFile('utf8');
+    const hasApiKey = content.search(envLinePattern('MCID_API_KEY')) !== -1;
+    const notPrivate = isNotPrivate(opened.mode);
+    if (!force && notPrivate) {
+      const and = hasApiKey ? ' and already contains MCID_API_KEY' : '';
+      const action = hasApiKey ? 'replace the key' : 'add the key';
+      // chmod alone is not enough while the file holds a key.
+      const chmodInstead = hasApiKey ? '' : `\n  ${chmodHint(path)}`;
+      throw new CliError(
+        `File "${path}" does not have mode 0600${and}\n  hint: pass --force to ${action} and set mode 0600${chmodInstead}`,
+        ExitCode.Rejected,
+      );
+    }
+    if (!force && hasApiKey) {
+      throw new CliError(
+        `File "${path}" already contains MCID_API_KEY\n  hint: pass --force to overwrite`,
+        ExitCode.Rejected,
+      );
+    }
+    // Checked now, so that a file we cannot save fails before the project exists.
+    if (notPrivate) assertCanSetMode(path, opened.uid);
+    const { dev, ino, mode } = opened;
+    return { exists: true, path: targetPath, content, dev, ino, mode };
+  } finally {
+    await handle.close();
+  }
+}
+
+async function writeEnvDestination(
+  path: string,
+  dest: EnvDestination,
+  content: string,
+): Promise<void> {
+  // The replacement is written to a private temp file in the same directory
+  // and installed atomically, so a failed write never truncates the user's
+  // existing environment file.
+  if (!dest.exists) {
+    await writeFileAtomically(dest.path, content, { exists: false });
+    return;
+  }
+  await writeFileAtomically(dest.path, content, {
+    exists: true,
+    verify: async () => {
+      const handle = await open(dest.path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      try {
+        const current = await handle.stat();
+        if (!current.isFile() || current.dev !== dest.dev || current.ino !== dest.ino) {
+          throw new CliError(
+            'Environment file changed after validation; save the key and retry manually',
+            ExitCode.Rejected,
+          );
+        }
+        if ((await handle.readFile('utf8')) !== dest.content) {
+          throw new CliError(
+            'Environment file changed after validation; save the key and retry manually',
+            ExitCode.Rejected,
+          );
+        }
+      } finally {
+        await handle.close();
+      }
+    },
+  });
+  await reportModeChange(dest.path, dest.mode ?? 0o600);
 }
 
 export function registerProjectCommand(program: Command): void {
@@ -255,6 +394,10 @@ export function registerProjectCommand(program: Command): void {
             throw new CliError('Project name is required (--name <name>)', ExitCode.Usage);
           }
 
+          const envDestination = options.envOut
+            ? await inspectEnvDestination(options.envOut, Boolean(options.force))
+            : undefined;
+
           // Resolve before creating anything, so a typo cannot leave a half-set-up project.
           const grantServers = [];
           for (const serverArg of serverArgs ?? []) {
@@ -263,7 +406,7 @@ export function registerProjectCommand(program: Command): void {
 
           const commaUris = redirectUris ? redirectUris.join(',') : undefined;
           let redirectUriError = false;
-          let grantErrors = 0;
+          const grantFailures: { name: string; status?: number }[] = [];
           // The API returns `{ apiKey, project }`, not a flattened project.
           const res = normalizeCreatedProject<ProjectRecord>(
             await client.post('/admin/projects', {
@@ -288,14 +431,23 @@ export function registerProjectCommand(program: Command): void {
           for (const server of grantServers) {
             try {
               await client.put(`/admin/projects/${project.id}/servers/${server.id}`, { scopes });
-            } catch {
-              grantErrors++;
+            } catch (err) {
+              // Keep the server name and HTTP status (neither is a secret),
+              // but never the server's error text: it can echo the key.
+              grantFailures.push({
+                name: stripControlCharacters(server.name),
+                ...(err instanceof CliError && err.status !== undefined
+                  ? { status: err.status }
+                  : {}),
+              });
             }
           }
 
           if (options.json) {
-            // Output the one-time key even when later setup or file writing fails.
-            printJson(res, true);
+            // Reveal only the one-time key; other secret-like fields in the
+            // project payload stay masked. The key must be printed even when
+            // later setup or file writing fails.
+            printJson(res, false, ['apiKey']);
           } else {
             printSuccess(
               `Project "${colors.bold(project.name)}" created (id: ${project.id})`,
@@ -303,10 +455,14 @@ export function registerProjectCommand(program: Command): void {
             );
           }
 
-          if (grantErrors > 0) {
+          for (const failure of grantFailures) {
             process.stderr.write(
-              `${colors.red('!')} Project was created, but granting server access failed for ${grantErrors} server(s).\n` +
-                `  hint: check the project access list and retry with \`mcid-cli project access grant ${project.id} <server> --scope ${scopes.join(' ')}\`\n`,
+              `${colors.red('!')} Project was created, but granting server access failed for "${failure.name}"${failure.status !== undefined ? ` (HTTP ${failure.status})` : ''}.\n`,
+            );
+          }
+          if (grantFailures.length > 0) {
+            process.stderr.write(
+              `  hint: check the project access list and retry with \`mcid-cli project access grant ${project.id} <server> --scope ${scopes.join(' ')}\`\n`,
             );
           }
 
@@ -317,7 +473,7 @@ export function registerProjectCommand(program: Command): void {
             );
           }
 
-          if (grantErrors > 0 || redirectUriError) process.exitCode = ExitCode.Rejected;
+          if (grantFailures.length > 0 || redirectUriError) process.exitCode = ExitCode.Rejected;
 
           if (!options.json) {
             process.stdout.write('\n');
@@ -335,28 +491,27 @@ export function registerProjectCommand(program: Command): void {
             `MCID_REDIRECT_URI=${primaryUri}`,
           ].join('\n');
 
-          if (options.envOut) {
-            let existing = '';
-            try {
-              existing = await readFile(options.envOut, 'utf8');
-            } catch {
-              // file doesn't exist
-            }
-
-            const hasApiKey = /^\s*MCID_API_KEY\s*=/m.test(existing);
-            if (hasApiKey && !options.force) {
-              throw new CliError(
-                `File "${options.envOut}" already contains MCID_API_KEY\n  hint: pass --force to overwrite`,
-                ExitCode.Rejected,
-              );
-            }
-
+          if (options.envOut && envDestination) {
+            const existing = envDestination.content;
+            const hasApiKey = existing.search(envLinePattern('MCID_API_KEY')) !== -1;
             const newContent = hasApiKey
-              ? `${existing.replace(/^\s*MCID_API_KEY\s*=.*$/m, `MCID_API_KEY=${res.apiKey}`).trimEnd()}\n`
+              ? `${existing
+                  .replace(
+                    envLinePattern('MCID_API_KEY'),
+                    (_, prefix: string) => `${prefix}MCID_API_KEY=${res.apiKey}`,
+                  )
+                  .trimEnd()}\n`
               : existing
                 ? `${existing.trimEnd()}\n\n${envBlock}\n`
                 : `${envBlock}\n`;
-            await writeFile(options.envOut, newContent, { encoding: 'utf8', mode: 0o600 });
+            try {
+              await writeEnvDestination(options.envOut, envDestination, newContent);
+            } catch (err) {
+              process.stderr.write(
+                'Project was created, but the environment file could not be saved. Save the API key from the output and repair the file manually.\n',
+              );
+              throw err;
+            }
             if (!options.json) printSuccess(`Saved environment configuration to ${options.envOut}`);
           } else if (!options.json) {
             process.stdout.write(`${colors.dim('.env configuration block:')}\n`);

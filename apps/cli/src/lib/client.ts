@@ -95,7 +95,7 @@ export class ApiClient {
         process.stderr.write(`${colors.dim(`[debug] ${method} ${debugPath} -> FAILED`)}\n`);
       }
       throw new CliError(
-        `Could not reach MCID${timedOut ? ' (request timed out)' : ''}\n  hint: check your internet connection or run \`mcid-cli doctor\``,
+        `Could not reach MCID at ${this.baseUrl}${timedOut ? ' (request timed out)' : ''}\n  hint: check your internet connection or run \`mcid-cli doctor\``,
         ExitCode.Unexpected,
       );
     }
@@ -124,6 +124,7 @@ export class ApiClient {
       throw new CliError(
         `MCID is rate-limiting this client${seconds !== undefined ? `; retry after ${seconds}s` : ''}\n  hint: wait for the window to pass, or reduce how often the command runs`,
         ExitCode.Rejected,
+        res.status,
       );
     }
 
