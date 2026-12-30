@@ -287,6 +287,35 @@ describe('project create', () => {
   });
 
   it.skipIf(process.platform === 'win32')(
+    'writes a non-private env file with --force and sets it to 0600',
+    async () => {
+      const tmp = await mkdtemp(join(tmpdir(), 'mcid-force-mode-'));
+      const target = join(tmp, '.env');
+      await writeFile(target, 'OTHER=value\nMCID_API_KEY=old\n', { mode: 0o600 });
+      await chmod(target, 0o644);
+      const args = ['project', 'create', '--name', 'Portal', '--env-out', target];
+
+      const refused = await runCli(args);
+      expect(refused.stderr).toContain('pass --force to replace the key and set mode 0600');
+      expect(refused.requests.some((r) => r.method === 'POST')).toBe(false);
+
+      const result = await runCli([...args, '--force'], {
+        routes: baseRoutes({
+          'POST /admin/projects': () =>
+            json({ apiKey: 'mcid_live_onceonlykey123', project: projectRecord }, 201),
+        }),
+      });
+
+      expect(result.exitCode).toBe(0);
+      expect(await readFile(target, 'utf8')).toBe(
+        'OTHER=value\nMCID_API_KEY=mcid_live_onceonlykey123\n',
+      );
+      expect(result.stderr).toContain('from 0644 to 0600');
+      await expectOwnerOnlyMode(target);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
     'rejects an insecure env file before creating a project',
     async () => {
       const tmp = await mkdtemp(join(tmpdir(), 'mcid-preflight-'));

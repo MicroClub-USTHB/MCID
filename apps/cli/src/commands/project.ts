@@ -22,7 +22,10 @@ import {
   printQuiet,
   printSuccess,
   printTable,
+  assertCanSetMode,
   chmodHint,
+  isNotPrivate,
+  reportModeChange,
   toCsv,
   writeFileAtomically,
 } from '../lib/output.js';
@@ -64,6 +67,7 @@ interface EnvDestination {
   content: string;
   dev?: number;
   ino?: number;
+  mode?: number;
 }
 
 /** Check before project creation so a predictable file error cannot strand a key. */
@@ -115,31 +119,35 @@ async function inspectEnvDestination(path: string, force: boolean): Promise<EnvD
   if (!fileStat.isFile()) {
     throw new CliError('Environment output must be a regular file', ExitCode.Rejected);
   }
-  if (process.platform !== 'win32' && (fileStat.mode & 0o777) !== 0o600) {
-    throw new CliError(
-      `Existing environment file must have mode 0600 before it can receive a key\n  ${chmodHint(path)}`,
-      ExitCode.Rejected,
-    );
-  }
   const handle = await open(targetPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
     const opened = await handle.stat();
-    if (
-      !opened.isFile() ||
-      opened.ino !== fileStat.ino ||
-      opened.dev !== fileStat.dev ||
-      (process.platform !== 'win32' && (opened.mode & 0o777) !== 0o600)
-    ) {
+    if (!opened.isFile() || opened.ino !== fileStat.ino || opened.dev !== fileStat.dev) {
       throw new CliError('Environment file changed during validation', ExitCode.Rejected);
     }
     const content = await handle.readFile('utf8');
-    if (/^\s*MCID_API_KEY\s*=/m.test(content) && !force) {
+    const hasApiKey = /^\s*MCID_API_KEY\s*=/m.test(content);
+    const notPrivate = isNotPrivate(opened.mode);
+    if (!force && notPrivate) {
+      const and = hasApiKey ? ' and already contains MCID_API_KEY' : '';
+      const action = hasApiKey ? 'replace the key' : 'add the key';
+      // chmod alone is not enough while the file holds a key.
+      const chmodInstead = hasApiKey ? '' : `\n  ${chmodHint(path)}`;
+      throw new CliError(
+        `File "${path}" does not have mode 0600${and}\n  hint: pass --force to ${action} and set mode 0600${chmodInstead}`,
+        ExitCode.Rejected,
+      );
+    }
+    if (!force && hasApiKey) {
       throw new CliError(
         `File "${path}" already contains MCID_API_KEY\n  hint: pass --force to overwrite`,
         ExitCode.Rejected,
       );
     }
-    return { exists: true, path: targetPath, content, dev: opened.dev, ino: opened.ino };
+    // Checked now, so that a file we cannot save fails before the project exists.
+    if (notPrivate) assertCanSetMode(path, opened.uid);
+    const { dev, ino, mode } = opened;
+    return { exists: true, path: targetPath, content, dev, ino, mode };
   } finally {
     await handle.close();
   }
@@ -169,12 +177,6 @@ async function writeEnvDestination(
             ExitCode.Rejected,
           );
         }
-        if (process.platform !== 'win32' && (current.mode & 0o777) !== 0o600) {
-          throw new CliError(
-            `Environment output is not a private regular file\n  ${chmodHint(path)}`,
-            ExitCode.Rejected,
-          );
-        }
         if ((await handle.readFile('utf8')) !== dest.content) {
           throw new CliError(
             'Environment file changed after validation; save the key and retry manually',
@@ -186,6 +188,7 @@ async function writeEnvDestination(
       }
     },
   });
+  await reportModeChange(dest.path, dest.mode ?? 0o600);
 }
 
 export function registerProjectCommand(program: Command): void {

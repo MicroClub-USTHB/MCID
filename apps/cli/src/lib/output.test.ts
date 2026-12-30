@@ -1,4 +1,14 @@
-import { chmod, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -102,23 +112,71 @@ describe('writeExportFile', () => {
     },
   );
 
-  it.skipIf(process.platform === 'win32')(
-    'refuses a non-private destination with a chmod hint',
-    async () => {
+  describe.skipIf(process.platform === 'win32')('a destination that is not mode 0600', () => {
+    const readable = async () => {
       const dir = await mkdtemp(join(tmpdir(), 'mcid-export-mode-'));
+      const target = join(dir, 'report.csv');
+      await writeFile(target, 'old', { mode: 0o600 });
+      await chmod(target, 0o644);
+      return { dir, target };
+    };
+
+    it('is refused without --force, which says it will set the mode', async () => {
+      const { dir, target } = await readable();
       try {
-        const target = join(dir, 'report.csv');
-        await writeFile(target, 'old', { mode: 0o600 });
-        await chmod(target, 0o644);
-        await expect(writeExportFile(target, 'secret', true)).rejects.toMatchObject({
-          message: expect.stringContaining(`hint: run chmod 600 ${target}`),
-        });
+        await expect(writeExportFile(target, 'secret')).rejects.toThrow(
+          'pass --force to overwrite it and set its mode to 0600',
+        );
         expect(await readFile(target, 'utf8')).toBe('old');
+        expect((await stat(target)).mode & 0o777).toBe(0o644);
       } finally {
         await rm(dir, { recursive: true, force: true });
       }
-    },
-  );
+    });
+
+    it('is replaced with --force, set to 0600 and reported', async () => {
+      const { dir, target } = await readable();
+      const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+      try {
+        await writeExportFile(target, 'secret', true);
+        expect(await readFile(target, 'utf8')).toBe('secret');
+        await expectOwnerOnlyMode(target);
+        expect(stderr).toHaveBeenCalledWith(`Changed the mode of ${target} from 0644 to 0600\n`);
+      } finally {
+        stderr.mockRestore();
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('is set to 0600 too when it has to be rewritten in place', async () => {
+      const { dir, target } = await readable();
+      const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+      await chmod(dir, 0o555);
+      try {
+        await writeExportFile(target, 'secret', true);
+        expect(await readFile(target, 'utf8')).toBe('secret');
+        await expectOwnerOnlyMode(target);
+      } finally {
+        stderr.mockRestore();
+        await chmod(dir, 0o755);
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('is left alone when it belongs to another user', async () => {
+      const { dir, target } = await readable();
+      const uid = vi.spyOn(process, 'getuid').mockReturnValue((await stat(target)).uid + 1);
+      try {
+        await expect(writeExportFile(target, 'secret', true)).rejects.toThrow(
+          'belongs to another user',
+        );
+        expect(await readFile(target, 'utf8')).toBe('old');
+      } finally {
+        uid.mockRestore();
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+  });
 
   it.skipIf(process.platform === 'win32')(
     'writes directly to a non-regular destination with --force so exports can pipe',

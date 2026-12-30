@@ -152,6 +152,28 @@ describe('dev env --file', () => {
   );
 
   it.skipIf(process.platform === 'win32')(
+    'updates a non-private .env with --force and sets it to 0600',
+    async () => {
+      const tmp = await mkdtemp(join(tmpdir(), 'mcid-env-force-'));
+      const target = join(tmp, '.env');
+      await writeFile(target, 'OLD=value\n', { mode: 0o600 });
+      await chmod(target, 0o644);
+
+      const result = await runCli(
+        ['dev', 'env', '--file', target, '--force', '--api-key', 'mcid_live_supersecret'],
+        { routes: baseRoutes() },
+      );
+
+      expect(result.exitCode).toBe(0);
+      const content = await readFile(target, 'utf8');
+      expect(content).toContain('OLD=value\n');
+      expect(content).toContain('MCID_API_KEY=mcid_live_supersecret\n');
+      expect(result.stderr).toContain(`from 0644 to 0600`);
+      await expectOwnerOnlyMode(target);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
     'saves an existing .env in a folder that cannot be written',
     async () => {
       const tmp = await mkdtemp(join(tmpdir(), 'mcid-env-fail-'));

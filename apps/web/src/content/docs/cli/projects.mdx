@@ -30,10 +30,10 @@ MCID_REDIRECT_URI=http://localhost:3000/callback
 - Run `project create` with no flags in a terminal and it asks for the name, the
   redirect URI and whether to grant the main server.
 - `--env-out` writes the block to a new owner-only file. An existing regular file
-  must already have mode `0600` on POSIX; a symlink to an existing file is followed
-  and a symlink to a missing file is refused.
-  The command refuses to replace an existing `MCID_API_KEY` unless you pass
-  `--force`. It checks the file before creating the project and checks again before
+  that already has an `MCID_API_KEY`, or is not mode `0600` on POSIX, is refused unless you
+  pass `--force`, which replaces the key and sets the mode to `0600`. Only the file's owner
+  can change the mode. A symlink to an existing file is followed and a symlink to a
+  missing file is refused. It checks the file before creating the project and checks again before
   writing. Saves are atomic. A file that
   cannot be replaced, such as a bind mount or one in a folder you cannot write, is
   updated in place: the old content is restored if the write fails, but a process

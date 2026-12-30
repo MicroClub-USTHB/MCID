@@ -31,8 +31,9 @@ Dates accept an ISO timestamp, or a relative value such as `30m`, `24h` or `7d`.
 `audit export` takes the same `--actor`, `--action`, `--since` and `--until` filters as
 `audit list`. The `--action` value is the audit category: `auth`, `project`, `server`,
 `role`, `webhook`, `member`, `sync`, `permission` or `access`. Report exports refuse to replace
-files without `--force`. A file replaced this way must, on POSIX, already have mode
-`0600`; symlinks to regular files are followed and symlinks to missing files are
+files without `--force`. With `--force`, a file
+that is not mode `0600` on POSIX is also set to `0600`, and the command says so. Only the
+file's owner can do that, so another user's file is refused. Symlinks to regular files are followed and symlinks to missing files are
 refused. A device or a pipe, such as `/dev/stdout`, is written to directly. A file that
 cannot be replaced, such as a single bind mount or one in a folder you cannot write, is
 rewritten in place, so a process killed mid-write can leave it partial. The mode check

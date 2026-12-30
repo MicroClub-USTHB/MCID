@@ -13,6 +13,8 @@ import {
   printSuccess,
   writeExportFile,
   isFileDescriptorPath,
+  isNotPrivate,
+  chmodHint,
 } from '../lib/output.js';
 import { resolveMember, resolveProject, resolveServer } from '../lib/resolver.js';
 import { startCallbackListener } from '../login-flow.js';
@@ -502,10 +504,17 @@ export function registerDevCommand(program: Command): void {
     .description('Print or write the .env block for a project')
     .option('--project <project>', 'Project name or ID')
     .option('--file <path>', 'Destination .env file')
+    .option('--force', 'Update a file that is not mode 0600, and set that mode')
     .option('--api-key <key>', 'Project API key')
     .option('--profile <name>', 'Profile to use')
     .action(
-      async (options: { project?: string; file?: string; apiKey?: string; profile?: string }) => {
+      async (options: {
+        project?: string;
+        file?: string;
+        apiKey?: string;
+        profile?: string;
+        force?: boolean;
+      }) => {
         try {
           const keyInfo = await resolveProjectKey(options.apiKey, options.profile, options.project);
           const baseUrl = keyInfo.baseUrl || (await resolveApiBaseUrl(options.profile));
@@ -520,7 +529,7 @@ export function registerDevCommand(program: Command): void {
           if (options.file) {
             const content = (await isFileDescriptorPath(options.file))
               ? `${envBlock}\n`
-              : await mergeEnvFile(options.file, apiUrl, keyInfo.apiKey);
+              : await mergeEnvFile(options.file, apiUrl, keyInfo.apiKey, Boolean(options.force));
             await writeExportFile(options.file, content, true);
             if (!(await isFileDescriptorPath(options.file))) {
               printSuccess(`Wrote project configuration to ${options.file}`);
@@ -538,18 +547,27 @@ export function registerDevCommand(program: Command): void {
 /**
  * Returns the text of the `.env` at `path` with the MCID variables set and every
  * other line kept. An existing redirect URI is kept: the CLI only knows the
- * local default.
+ * local default. A file that is not mode 0600 needs `force`, because saving
+ * it changes its mode.
  */
-async function mergeEnvFile(path: string, apiUrl: string, apiKey: string): Promise<string> {
+async function mergeEnvFile(
+  path: string,
+  apiUrl: string,
+  apiKey: string,
+  force: boolean,
+): Promise<string> {
   // Pipes and devices have nothing to keep, and reading a pipe would block.
-  const isFile = await stat(path).then(
-    (found) => found.isFile(),
-    (error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return false;
-      throw error;
-    },
-  );
-  let content = isFile ? await readFile(path, 'utf8') : '';
+  const found = await stat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return undefined;
+    throw error;
+  });
+  if (found?.isFile() && isNotPrivate(found.mode) && !force) {
+    throw new CliError(
+      `"${path}" does not have mode 0600; pass --force to update it and set that mode\n  ${chmodHint(path)}`,
+      ExitCode.Rejected,
+    );
+  }
+  let content = found?.isFile() ? await readFile(path, 'utf8') : '';
   const missing: string[] = [];
   const variables = [
     { name: 'MCID_API_URL', value: apiUrl, overwrite: true },

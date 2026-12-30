@@ -2,6 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { constants, writeSync } from 'node:fs';
 import {
+  chmod,
   link,
   lstat,
   open,
@@ -24,6 +25,29 @@ export function chmodHint(path: string): string {
     ? path
     : `'${path.replace(/'/g, `'\\''`)}'`;
   return `hint: run chmod 600 ${shown}`;
+}
+
+/** True when a POSIX file's mode is not the owner-only 0600. Never true on Windows. */
+export function isNotPrivate(mode: number): boolean {
+  return process.platform !== 'win32' && (mode & 0o777) !== 0o600;
+}
+
+/** Only a file's owner or root can change its mode, so check before writing anything. */
+export function assertCanSetMode(path: string, ownerUid: number): void {
+  const uid = process.getuid?.();
+  if (uid !== undefined && uid !== 0 && uid !== ownerUid) {
+    throw new CliError(
+      `"${path}" belongs to another user, so its mode cannot be set to 0600`,
+      ExitCode.Rejected,
+    );
+  }
+}
+
+/** Says on stderr that a replaced file's mode is now 0600, when it was something else. */
+export async function reportModeChange(path: string, previousMode: number): Promise<void> {
+  if (!isNotPrivate(previousMode) || isNotPrivate((await stat(path)).mode)) return;
+  const previous = (previousMode & 0o777).toString(8).padStart(4, '0');
+  process.stderr.write(`Changed the mode of ${path} from ${previous} to 0600\n`);
 }
 
 async function writeAll(
@@ -52,6 +76,9 @@ async function replaceInPlace(path: string, bytes: Buffer): Promise<void> {
     previous = undefined;
   }
   const flags = constants.O_WRONLY | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0);
+  // The new content must never sit in a file others can read, so the mode is
+  // set before the file is opened for truncation.
+  if (isNotPrivate((await stat(path)).mode)) await chmod(path, 0o600);
   try {
     const handle = await open(path, flags);
     try {
@@ -219,7 +246,8 @@ async function writeToFileDescriptor(fd: number, content: string): Promise<void>
 
 /**
  * Writes an exported report owner-only (0600) and refuses to clobber an
- * existing regular file unless --force was passed. Non-regular destinations
+ * existing regular file unless --force was passed, which also sets its mode
+ * to 0600. Non-regular destinations
  * such as `/dev/stdout` or a pipe are written directly so exports can be
  * piped; symlinks to regular files are followed and the target is replaced.
  */
@@ -286,7 +314,11 @@ export async function writeExportFile(path: string, content: string, force = fal
   }
 
   if (!force) {
-    throw new CliError(`"${path}" already exists; pass --force to overwrite it`, ExitCode.Rejected);
+    const modeNote = isNotPrivate(existing.mode) ? ' and set its mode to 0600' : '';
+    throw new CliError(
+      `"${path}" already exists; pass --force to overwrite it${modeNote}`,
+      ExitCode.Rejected,
+    );
   }
 
   const target = await realpath(path);
@@ -294,12 +326,7 @@ export async function writeExportFile(path: string, content: string, force = fal
   if (!before.isFile()) {
     throw new CliError(`"${path}" is not a regular file`, ExitCode.Rejected);
   }
-  if (process.platform !== 'win32' && (before.mode & 0o777) !== 0o600) {
-    throw new CliError(
-      `Destination file is not private (mode 0600)\n  ${chmodHint(path)}`,
-      ExitCode.Rejected,
-    );
-  }
+  if (isNotPrivate(before.mode)) assertCanSetMode(path, before.uid);
   await writeFileAtomically(target, content, {
     exists: true,
     verify: async () => {
@@ -309,17 +336,12 @@ export async function writeExportFile(path: string, content: string, force = fal
         if (!current.isFile() || current.ino !== before.ino || current.dev !== before.dev) {
           throw new CliError('Destination file changed during writing', ExitCode.Rejected);
         }
-        if (process.platform !== 'win32' && (current.mode & 0o777) !== 0o600) {
-          throw new CliError(
-            `Destination file is not private (mode 0600)\n  ${chmodHint(path)}`,
-            ExitCode.Rejected,
-          );
-        }
       } finally {
         await handle.close();
       }
     },
   });
+  await reportModeChange(target, before.mode);
 }
 
 export type OutputFormat = 'table' | 'json' | 'csv' | 'quiet';
