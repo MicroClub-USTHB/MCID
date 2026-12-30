@@ -23,7 +23,7 @@ Each environment gets a dedicated project. Never reuse a key between environment
   never on the main server.
 </Callout>
 
-The examples below set `MCID_URL` to the API base including `/api`, for example `https://mcid.microclub.info/api`. Admin calls authenticate with the `admin_session` cookie of the admin panel, or with `Authorization: Bearer <token>`.
+The examples below set `MCID_URL` to the API base including `/api`, for example `https://mcid-api.microclub.info/api`. Admin calls authenticate with the `admin_session` cookie of the admin panel, or with `Authorization: Bearer <token>`.
 
 ## Registration with the CLI
 
@@ -125,7 +125,7 @@ Give the project id and the API key to the Event Platform owner through an encry
 The Event Platform backend reads them from its environment:
 
 ```bash
-MCID_URL=https://mcid.microclub.info/api
+MCID_URL=https://mcid-api.microclub.info/api
 MCID_CLIENT_ID=7f000001-8b9a-4c22-b570-3d3f9e8a1001
 MCID_API_KEY=pk_1a2b3c4d.64hexsecret...
 MCID_MAIN_SERVER_ID=900000000000000001
