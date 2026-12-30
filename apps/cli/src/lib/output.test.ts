@@ -1,8 +1,16 @@
-import { chmod, lstat, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { chmodHint, formatAge, formatDate, printJson, toCsv, writeExportFile } from './output.js';
+import {
+  chmodHint,
+  formatAge,
+  formatDate,
+  isFileDescriptorPath,
+  printJson,
+  toCsv,
+  writeExportFile,
+} from './output.js';
 import { expectOwnerOnlyMode } from '../test-support/fs.js';
 
 describe('output formatters', () => {
@@ -147,6 +155,35 @@ describe('writeExportFile', () => {
       }
     },
   );
+
+  it.skipIf(process.platform === 'win32')(
+    'detects chained symlinks to /dev/stdout as file descriptors',
+    async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'mcid-export-chain-fd-'));
+      try {
+        const first = join(dir, 'first');
+        const second = join(dir, 'second');
+        await symlink('/dev/stdout', first);
+        await symlink('first', second);
+        await expect(isFileDescriptorPath(second)).resolves.toBe(true);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it('refuses to overwrite a directory even when --force is passed', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'mcid-export-dir-'));
+    try {
+      const target = join(dir, 'subdir');
+      await mkdir(target);
+      await expect(writeExportFile(target, 'new', true)).rejects.toMatchObject({
+        message: expect.stringContaining('is a directory'),
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 
   it('overwrites an existing report when --force is passed', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'mcid-export-'));

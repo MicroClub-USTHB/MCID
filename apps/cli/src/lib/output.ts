@@ -13,7 +13,7 @@ import {
   stat,
   writeFile,
 } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { CliError, ExitCode } from '../errors.js';
 import { colors } from './tui.js';
 
@@ -138,20 +138,28 @@ export async function writeFileAtomically(
   }
 }
 
-async function fileDescriptorNumber(path: string): Promise<number | undefined> {
+function directFileDescriptorNumber(path: string): number | undefined {
   if (path === '/dev/stdout') return 1;
   if (path === '/dev/stderr') return 2;
-  const direct = /^\/(?:dev\/fd|proc\/self\/fd)\/(\d+)$/.exec(path);
-  if (direct?.[1] !== undefined) return Number(direct[1]);
-  try {
-    const target = await readlink(path);
-    if (target === '/dev/stdout') return 1;
-    if (target === '/dev/stderr') return 2;
-    const match = /^\/(?:dev\/fd|proc\/self\/fd)\/(\d+)$/.exec(target);
-    return match?.[1] !== undefined ? Number(match[1]) : undefined;
-  } catch {
-    return undefined;
+  const match = /^\/(?:dev\/fd|proc\/self\/fd)\/(\d+)$/.exec(path);
+  return match?.[1] !== undefined ? Number(match[1]) : undefined;
+}
+
+async function fileDescriptorNumber(path: string): Promise<number | undefined> {
+  let current = path;
+  // Follow chained symlinks (e.g. a -> b -> /dev/stdout) without looping.
+  for (let hops = 0; hops < 40; hops++) {
+    const direct = directFileDescriptorNumber(current);
+    if (direct !== undefined) return direct;
+    let target: string;
+    try {
+      target = await readlink(current);
+    } catch {
+      return undefined;
+    }
+    current = resolve(dirname(current), target);
   }
+  return undefined;
 }
 
 /** True for `/dev/stdout`, `/dev/stderr`, `/dev/fd/*` and their `/proc` targets. */
@@ -235,6 +243,9 @@ export async function writeExportFile(path: string, content: string, force = fal
         `"${path}" already exists; pass --force to overwrite it`,
         ExitCode.Rejected,
       );
+    }
+    if (existing.isDirectory()) {
+      throw new CliError(`"${path}" is a directory`, ExitCode.Rejected);
     }
     // Character devices and pipes have no file to replace.
     await writeFile(path, content, 'utf8');
