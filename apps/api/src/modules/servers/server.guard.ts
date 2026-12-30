@@ -5,14 +5,19 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { Inject } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import type { DrizzleDB } from '../../database/database.module';
 import { DRIZZLE } from '../../database/database.module';
 import { servers } from '../../database/entities';
 import { inArray } from 'drizzle-orm';
+import { HIDE_INACCESSIBLE_SERVER_KEY } from '../../common/decorators/hide-inaccessible-server.decorator';
 
 @Injectable()
 export class ServerActiveGuard implements CanActivate {
-  constructor(@Inject(DRIZZLE) private readonly db: DrizzleDB) {}
+  constructor(
+    @Inject(DRIZZLE) private readonly db: DrizzleDB,
+    private readonly reflector: Reflector,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<{
@@ -22,9 +27,23 @@ export class ServerActiveGuard implements CanActivate {
       body?: Record<string, string | string[]>;
       headers: Record<string, string>;
     }>();
-    // this allows admin server-management endpoints to bypass active check
-    const url = req.originalUrl ?? '';
-    if (/\/servers(?:\/|$)/.test(url)) {
+    // Allow admin server-management endpoints to bypass active check.
+    const path = (req.originalUrl ?? '').split('?')[0];
+    const isAdminServersRoute =
+      /^(?:\/api)?\/servers(?:\/[^/]+(?:\/(?:enable|disable))?)?\/?$/.test(
+        path,
+      ) || /\/admin\/(?:.*\/)?servers(?:\/|$)/.test(path);
+    if (isAdminServersRoute) {
+      return true;
+    }
+
+    // Let ApiKeyGuard + ProjectsService handle routes marked with
+    // @HideInaccessibleServer() so they can answer 404 instead of 403.
+    const hideInaccessible = this.reflector.getAllAndOverride<boolean>(
+      HIDE_INACCESSIBLE_SERVER_KEY,
+      [context.getHandler(), context.getClass()],
+    );
+    if (hideInaccessible === true) {
       return true;
     }
 

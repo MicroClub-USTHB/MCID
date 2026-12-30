@@ -1,7 +1,9 @@
 import { Test } from '@nestjs/testing';
+import { Reflector } from '@nestjs/core';
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { ServerActiveGuard } from './server.guard';
 import { DRIZZLE } from '../../database/database.module';
+import { HIDE_INACCESSIBLE_SERVER_KEY } from '../../common/decorators/hide-inaccessible-server.decorator';
 
 function buildDb(finalValue: unknown = []) {
   function makeChain(): any {
@@ -23,6 +25,7 @@ function buildContext(
     query?: Record<string, string>;
     body?: Record<string, string>;
     headers?: Record<string, string>;
+    handler?: Record<string, unknown>;
   } = {},
 ): ExecutionContext {
   const req = {
@@ -32,32 +35,100 @@ function buildContext(
     body: overrides.body ?? {},
     headers: overrides.headers ?? {},
   };
+  const handler = overrides.handler ?? (() => undefined);
+  class DummyController {}
   return {
     switchToHttp: () => ({ getRequest: () => req }),
+    getHandler: () => handler,
+    getClass: () => DummyController,
   } as unknown as ExecutionContext;
 }
 
-async function buildGuard(db: any): Promise<ServerActiveGuard> {
+async function buildGuard(
+  db: any,
+  reflector?: Pick<Reflector, 'getAllAndOverride'>,
+): Promise<ServerActiveGuard> {
   const mod = await Test.createTestingModule({
-    providers: [ServerActiveGuard, { provide: DRIZZLE, useValue: db }],
+    providers: [
+      ServerActiveGuard,
+      { provide: DRIZZLE, useValue: db },
+      {
+        provide: Reflector,
+        useValue: reflector ?? {
+          getAllAndOverride: jest.fn().mockReturnValue(false),
+        },
+      },
+    ],
   }).compile();
   return mod.get(ServerActiveGuard);
 }
 
 describe('ServerActiveGuard', () => {
   describe('server-management bypass', () => {
-    it('returns true immediately for /servers URLs (no DB call needed)', async () => {
-      const db = buildDb([]);
-      const guard = await buildGuard(db);
-      const ctx = buildContext({ url: '/api/servers' });
-      expect(await guard.canActivate(ctx)).toBe(true);
-      expect(db.select).not.toHaveBeenCalled();
-    });
+    it.each([
+      '/api/servers',
+      '/api/servers?isActive=false',
+      '/api/servers/srv-1',
+      '/api/servers/srv-1/disable',
+      '/api/servers/srv-1/enable',
+      '/api/admin/servers/srv-1/channels',
+      '/api/permissions/admin/servers/srv-1/roles/role-1/permissions',
+      '/api/admin/projects/proj-1/servers/srv-1',
+      '/api/admin/projects/servers/srv-1/projects',
+    ])(
+      'returns true immediately for admin route %s (no DB call needed)',
+      async (url) => {
+        const db = buildDb([]);
+        const guard = await buildGuard(db);
+        const ctx = buildContext({
+          url,
+          params: { serverId: 'srv-1' },
+          headers: { authorization: 'Bearer token' },
+        });
+        expect(await guard.canActivate(ctx)).toBe(true);
+        expect(db.select).not.toHaveBeenCalled();
+      },
+    );
 
-    it('returns true for /servers/{id} URLs', async () => {
+    it.each([
+      '/api/servers/srv-1/members',
+      '/api/servers/srv-1/roles',
+      '/api/servers/srv-1/channels',
+      '/api/servers/srv-1/categories',
+      '/api/servers/srv-1/scheduled-events',
+      '/api/servers/srv-1/members?redirect=/admin/servers/',
+    ])(
+      'checks DB and throws ForbiddenException for inactive server on project route %s',
+      async (url) => {
+        const db = buildDb([{ id: 'srv-1', isActive: false }]);
+        const guard = await buildGuard(db);
+        const ctx = buildContext({
+          url,
+          params: { serverId: 'srv-1' },
+          headers: { 'x-api-key': 'mcid_proj_key' },
+        });
+        await expect(guard.canActivate(ctx)).rejects.toThrow(
+          ForbiddenException,
+        );
+        expect(db.select).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('defers @HideInaccessibleServer() routes so they can return 404', async () => {
       const db = buildDb([]);
-      const guard = await buildGuard(db);
-      const ctx = buildContext({ url: '/api/servers/srv-1/roles' });
+      const reflector = {
+        getAllAndOverride: jest
+          .fn()
+          .mockImplementation((key: string) =>
+            key === HIDE_INACCESSIBLE_SERVER_KEY ? true : undefined,
+          ),
+      };
+      const guard = await buildGuard(db, reflector);
+      const ctx = buildContext({
+        url: '/api/servers/888888888888888888/categories',
+        params: { serverId: '888888888888888888' },
+        headers: { 'x-api-key': 'mcid_proj_key' },
+      });
       expect(await guard.canActivate(ctx)).toBe(true);
       expect(db.select).not.toHaveBeenCalled();
     });

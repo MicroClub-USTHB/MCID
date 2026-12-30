@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ServerSyncService } from './server-sync.service';
 import { ServersRepository } from '../../servers/servers.repository';
+import { ProjectAccessCacheService } from '../../projects/project-access-cache.service';
 import { SyncRepository } from '../sync.repository';
 import { SyncTarget } from '../dto/trigger-sync.dto';
 
@@ -13,6 +14,10 @@ const mockSyncRepo = {
   createLog: jest.fn(),
   getInProgressLog: jest.fn(),
   getActiveLog: jest.fn(),
+};
+
+const mockProjectAccessCache = {
+  invalidateServer: jest.fn(),
 };
 
 const makeGuild = (overrides: Partial<any> = {}): any => ({
@@ -31,6 +36,10 @@ describe('ServerSyncService', () => {
         ServerSyncService,
         { provide: ServersRepository, useValue: mockServersRepo },
         { provide: SyncRepository, useValue: mockSyncRepo },
+        {
+          provide: ProjectAccessCacheService,
+          useValue: mockProjectAccessCache,
+        },
       ],
     }).compile();
     service = module.get(ServerSyncService);
@@ -99,12 +108,21 @@ describe('ServerSyncService', () => {
   // ── handleGuildDelete ─────────────────────────────────────────────────
 
   describe('handleGuildDelete', () => {
-    it('marks the server as inactive', async () => {
+    it('marks the server as inactive and invalidates project access cache', async () => {
       mockServersRepo.updateById.mockResolvedValue(undefined);
+      mockProjectAccessCache.invalidateServer.mockResolvedValue(undefined);
       await service.handleGuildDelete(makeGuild());
       expect(mockServersRepo.updateById).toHaveBeenCalledWith(
         'guild-1',
         expect.objectContaining({ isActive: false }),
+      );
+      expect(mockProjectAccessCache.invalidateServer).toHaveBeenCalledWith(
+        'guild-1',
+      );
+      expect(
+        mockServersRepo.updateById.mock.invocationCallOrder[0],
+      ).toBeLessThan(
+        mockProjectAccessCache.invalidateServer.mock.invocationCallOrder[0],
       );
     });
   });

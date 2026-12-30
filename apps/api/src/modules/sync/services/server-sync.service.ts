@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Guild } from 'discord.js';
 import { ServersRepository } from '../../servers/servers.repository';
+import { ProjectAccessCacheService } from '../../projects/project-access-cache.service';
 import { SyncRepository } from '../sync.repository';
 import { SyncChangeEntry } from '../sync-types';
 import { withRetry } from '../../../common/utils/retry.util';
@@ -13,6 +14,7 @@ export class ServerSyncService {
   constructor(
     private readonly serversRepository: ServersRepository,
     private readonly syncRepository: SyncRepository,
+    private readonly projectAccessCache: ProjectAccessCacheService,
   ) {}
 
   /**
@@ -84,6 +86,7 @@ export class ServerSyncService {
       disabledReason: 'Bot removed from server',
       updatedAt: new Date(),
     });
+    await this.projectAccessCache.invalidateServer(guild.id);
   }
 
   async handleGuildUpdate(_oldGuild: Guild, newGuild: Guild): Promise<void> {
