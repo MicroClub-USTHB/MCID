@@ -1,4 +1,5 @@
-import { mkdtemp } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { chmod, lstat, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -106,4 +107,106 @@ describe('dev env --file', () => {
     await expectOwnerOnlyMode(target);
     expect(result.requests).toHaveLength(0);
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'refuses an existing non-private .env without wiping it',
+    async () => {
+      const tmp = await mkdtemp(join(tmpdir(), 'mcid-env-mode-'));
+      const target = join(tmp, '.env');
+      await writeFile(target, 'OLD=value\n', { mode: 0o600 });
+      await chmod(target, 0o644);
+
+      const result = await runCli(
+        ['dev', 'env', '--file', target, '--api-key', 'mcid_live_supersecret'],
+        { routes: baseRoutes() },
+      );
+
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderr).toContain(`hint: run chmod 600 ${target}`);
+      expect(await readFile(target, 'utf8')).toBe('OLD=value\n');
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'keeps the old .env intact when saving fails',
+    async () => {
+      const tmp = await mkdtemp(join(tmpdir(), 'mcid-env-fail-'));
+      const target = join(tmp, '.env');
+      await writeFile(target, 'OLD=value\n', { mode: 0o600 });
+      await chmod(tmp, 0o555);
+      try {
+        const result = await runCli(
+          ['dev', 'env', '--file', target, '--api-key', 'mcid_live_supersecret'],
+          { routes: baseRoutes() },
+        );
+        expect(result.exitCode).not.toBe(0);
+        expect(await readFile(target, 'utf8')).toBe('OLD=value\n');
+      } finally {
+        await chmod(tmp, 0o755);
+        await rm(tmp, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'writes only the env block when --file is /dev/stdout',
+    async () => {
+      const tmp = await mkdtemp(join(tmpdir(), 'mcid-env-pipe-'));
+      const child = spawn(
+        process.execPath,
+        [
+          '--import',
+          'tsx',
+          join(import.meta.dirname, '../index.ts'),
+          'dev',
+          'env',
+          '--file',
+          '/dev/stdout',
+          '--api-key',
+          'mcid_live_pipekey',
+        ],
+        {
+          env: {
+            ...process.env,
+            MCID_API_URL: 'http://localhost:3000',
+            MCID_CLI_CONFIG_PATH: join(tmp, 'config.json'),
+          },
+          stdio: ['ignore', 'pipe', 'pipe'],
+        },
+      );
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
+      child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
+      const code = await new Promise<number | null>((resolve) => child.on('close', resolve));
+      await rm(tmp, { recursive: true, force: true });
+
+      expect(code).toBe(0);
+      expect(stderr).toBe('');
+      expect(stdout).toBe(
+        'MCID_API_URL=http://localhost:3000/api\nMCID_API_KEY=mcid_live_pipekey\nMCID_REDIRECT_URI=http://localhost:3000/callback\n',
+      );
+    },
+    20_000,
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'writes through a symlinked .env and keeps the symlink',
+    async () => {
+      const tmp = await mkdtemp(join(tmpdir(), 'mcid-env-link-'));
+      const target = join(tmp, 'real.env');
+      const link = join(tmp, '.env');
+      await writeFile(target, 'OLD=value\n', { mode: 0o600 });
+      await symlink(target, link);
+
+      const result = await runCli(
+        ['dev', 'env', '--file', link, '--api-key', 'mcid_live_supersecret'],
+        { routes: baseRoutes() },
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect((await lstat(link)).isSymbolicLink()).toBe(true);
+      expect(await readFile(target, 'utf8')).toContain('MCID_API_KEY=mcid_live_supersecret');
+    },
+  );
 });

@@ -31,9 +31,10 @@ Dates accept an ISO timestamp, or a relative value such as `30m`, `24h` or `7d`.
 `audit export` takes the same `--actor`, `--action`, `--since` and `--until` filters as
 `audit list`. The `--action` value is the audit category: `auth`, `project`, `server`,
 `role`, `webhook`, `member`, `sync`, `permission` or `access`. Report exports refuse to
-replace files without `--force`. A forced destination must be a regular file without
-other hard links and, on POSIX, already have mode `0600`; symlinks are rejected. Windows
-file ACLs are not checked.
+replace files without `--force`. A forced destination must be an existing regular file
+and, on POSIX, already have mode `0600`; symlinks to regular files are followed and
+symlinks to missing files are refused. Files mounted as single bind mounts may be
+rewritten in place if they cannot be replaced. Windows file ACLs are not checked.
 
 ## Statistics
 
@@ -74,7 +75,7 @@ Use `-o` or `--output <format>` to choose `csv` or `json`; the default format is
 
 The `--server` option scopes `members` and `growth` exports and is required for `roles` exports. It is ignored for `servers` and `cross-server` exports.
 
-By default, the CLI generates a filename in the format `stats-<type>-<YYYY-MM-DD>.<format>`. Use `--file` to choose a different destination and `--force` to overwrite an existing file.
+By default, the CLI generates a filename in the format `stats-<type>-<YYYY-MM-DD>.<format>`. Use `--file` to choose a different destination and `--force` to overwrite an existing file. Exports are written owner-only and atomically; pass `--file /dev/stdout --force` to pipe the output.
 
 ## Settings
 
@@ -95,7 +96,7 @@ mcid-cli discord-webhook get 1a2b3c
 mcid-cli discord-webhook delete 1a2b3c
 ```
 
-> File-safety limits: the hard-link and mode checks are best-effort with a TOCTOU window and concurrent writers are not locked out, Windows ACLs are not checked. Replacements are written to a private temporary file in the same directory and renamed into place, so a failed write leaves the previous file intact.
+> File-safety limits: the mode check is best-effort with a TOCTOU window and concurrent writers are not locked out, Windows ACLs are not checked. Replacements are written to a private temporary file in the same directory and renamed into place (bind-mounted files fall back to an in-place rewrite), so a failed write leaves the previous file intact.
 
 Source: `apps/cli/src/commands/ops.ts`.
 

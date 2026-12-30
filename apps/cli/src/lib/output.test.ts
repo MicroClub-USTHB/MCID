@@ -1,8 +1,9 @@
-import { chmod, link, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { chmodHint, formatAge, formatDate, printJson, toCsv, writeExportFile } from './output.js';
+import { expectOwnerOnlyMode } from '../test-support/fs.js';
 
 describe('output formatters', () => {
   it('formats relative ages cleanly', () => {
@@ -74,36 +75,55 @@ describe('writeExportFile', () => {
     },
   );
 
-  it.skipIf(process.platform === 'win32')('refuses unsafe forced destinations', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'mcid-export-unsafe-'));
-    try {
-      const target = join(dir, 'report.csv');
-      const alias = join(dir, 'alias');
-      await writeFile(target, 'old', { mode: 0o600 });
-      await symlink(target, alias);
-      await expect(writeExportFile(alias, 'secret', true)).rejects.toThrow();
-      expect(await readFile(target, 'utf8')).toBe('old');
-      await rm(alias);
-      await chmod(target, 0o644);
-      await expect(writeExportFile(target, 'secret', true)).rejects.toMatchObject({
-        message: expect.stringContaining(`hint: run chmod 600 ${target}`),
-      });
-      expect(await readFile(target, 'utf8')).toBe('old');
-      await chmod(target, 0o600);
-      await link(target, alias);
-      await expect(writeExportFile(target, 'secret', true)).rejects.toThrow();
-      expect(await readFile(alias, 'utf8')).toBe('old');
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
+  it.skipIf(process.platform === 'win32')(
+    'follows a symlink to a private regular file and replaces its target',
+    async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'mcid-export-link-'));
+      try {
+        const target = join(dir, 'report.csv');
+        const alias = join(dir, 'alias');
+        await writeFile(target, 'old', { mode: 0o600 });
+        await symlink(target, alias);
+        await writeExportFile(alias, 'secret', true);
+        expect(await readFile(target, 'utf8')).toBe('secret');
+        expect((await lstat(alias)).isSymbolicLink()).toBe(true);
+        await expectOwnerOnlyMode(target);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
   it.skipIf(process.platform === 'win32')(
-    'refuses a character-device destination even with --force',
+    'refuses a non-private destination with a chmod hint',
     async () => {
-      await expect(writeExportFile('/dev/null', 'secret', true)).rejects.toMatchObject({
-        message: expect.stringContaining('regular file'),
-      });
+      const dir = await mkdtemp(join(tmpdir(), 'mcid-export-mode-'));
+      try {
+        const target = join(dir, 'report.csv');
+        await writeFile(target, 'old', { mode: 0o600 });
+        await chmod(target, 0o644);
+        await expect(writeExportFile(target, 'secret', true)).rejects.toMatchObject({
+          message: expect.stringContaining(`hint: run chmod 600 ${target}`),
+        });
+        expect(await readFile(target, 'utf8')).toBe('old');
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'writes directly to a non-regular destination with --force so exports can pipe',
+    async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'mcid-export-pipe-'));
+      try {
+        await expect(writeExportFile('/dev/null', 'secret', true)).resolves.toBeUndefined();
+        const alias = join(dir, 'stdout');
+        await symlink('/dev/null', alias);
+        await expect(writeExportFile(alias, 'secret', true)).resolves.toBeUndefined();
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
     },
   );
 

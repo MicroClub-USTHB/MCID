@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, writeFile, chmod, symlink, link } from 'node:fs/promises';
+import { chmod, lstat, mkdtemp, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -287,7 +287,7 @@ describe('project create', () => {
   });
 
   it.skipIf(process.platform === 'win32')(
-    'rejects an insecure or symlinked env file before creating a project',
+    'rejects an insecure env file before creating a project',
     async () => {
       const tmp = await mkdtemp(join(tmpdir(), 'mcid-preflight-'));
       const target = join(tmp, '.env');
@@ -297,55 +297,43 @@ describe('project create', () => {
       expect(insecure.exitCode).not.toBe(0);
       expect(insecure.stderr).toContain(`hint: run chmod 600 ${target}`);
       expect(insecure.requests.some((r) => r.method === 'POST')).toBe(false);
-      const link = join(tmp, 'link');
-      await symlink(target, link);
-      const linked = await runCli(['project', 'create', '--name', 'Portal', '--env-out', link]);
-      expect(linked.exitCode).not.toBe(0);
-      expect(linked.requests.some((r) => r.method === 'POST')).toBe(false);
+      expect(await readFile(target, 'utf8')).toBe('OTHER=value\n');
     },
   );
 
   it.skipIf(process.platform === 'win32')(
-    'rejects a hard-linked env file before creation',
+    'writes through a symlinked env file and keeps the symlink',
     async () => {
-      const tmp = await mkdtemp(join(tmpdir(), 'mcid-hardlink-'));
+      const tmp = await mkdtemp(join(tmpdir(), 'mcid-symlink-'));
       const target = join(tmp, '.env');
-      const other = join(tmp, 'other');
+      const link = join(tmp, '.env.link');
       await writeFile(target, 'OTHER=value\n', { mode: 0o600 });
-      await link(target, other);
-      const result = await runCli(['project', 'create', '--name', 'Portal', '--env-out', target], {
+      await symlink(target, link);
+      const result = await runCli(['project', 'create', '--name', 'Portal', '--env-out', link], {
         routes: baseRoutes({
           'POST /admin/projects': () =>
-            json({ apiKey: 'one-time-key', project: projectRecord }, 201),
+            json({ apiKey: 'mcid_live_onceonlykey123', project: projectRecord }, 201),
         }),
       });
-      expect(result.exitCode).not.toBe(0);
-      expect(result.requests.some((r) => r.method === 'POST')).toBe(false);
-      expect(await readFile(other, 'utf8')).toBe('OTHER=value\n');
+      expect(result.exitCode).toBe(0);
+      expect((await lstat(link)).isSymbolicLink()).toBe(true);
+      expect(await readFile(target, 'utf8')).toContain('MCID_API_KEY=mcid_live_onceonlykey123');
+      await expectOwnerOnlyMode(target);
     },
   );
 
-  it.skipIf(process.platform === 'win32')('rejects a hard link added after preflight', async () => {
-    const tmp = await mkdtemp(join(tmpdir(), 'mcid-hardlink-race-'));
-    const target = join(tmp, '.env');
-    const other = join(tmp, 'other');
-    await writeFile(target, 'OTHER=value\n', { mode: 0o600 });
-
-    const result = await runCli(
-      ['project', 'create', '--name', 'Portal', '--json', '--reveal', '--env-out', target],
-      {
-        routes: baseRoutes({
-          'POST /admin/projects': async () => {
-            await link(target, other);
-            return json({ apiKey: 'one-time-key', project: projectRecord }, 201);
-          },
-        }),
-      },
-    );
-    expect(result.exitCode).not.toBe(0);
-    expect(JSON.parse(result.stdout).apiKey).toBe('one-time-key');
-    expect(await readFile(other, 'utf8')).toBe('OTHER=value\n');
-  });
+  it.skipIf(process.platform === 'win32')(
+    'rejects a symlink to a missing env file before creation',
+    async () => {
+      const tmp = await mkdtemp(join(tmpdir(), 'mcid-dangling-'));
+      const link = join(tmp, '.env');
+      await symlink(join(tmp, 'missing'), link);
+      const result = await runCli(['project', 'create', '--name', 'Portal', '--env-out', link]);
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderr).toContain('symlink to a missing file');
+      expect(result.requests.some((r) => r.method === 'POST')).toBe(false);
+    },
+  );
 
   it('returns the key and fails if the env destination appears after preflight', async () => {
     const tmp = await mkdtemp(join(tmpdir(), 'mcid-race-'));

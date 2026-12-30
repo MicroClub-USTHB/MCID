@@ -13,6 +13,7 @@ import {
   printTable,
   toCsv,
   writeExportFile,
+  isFileDescriptorPath,
 } from '../lib/output.js';
 import { normalizeMemberDetail, normalizeMemberList, unwrapArray } from '../lib/api-normalize.js';
 import { resolveMember, resolveRole, resolveServer } from '../lib/resolver.js';
@@ -433,10 +434,12 @@ export function registerMemberCommand(program: Command): void {
           const targetFile = options.file || defaultFilename;
 
           await writeExportFile(targetFile, content, options.force);
-          const count = typeof data === 'string' ? undefined : data.length;
-          printSuccess(
-            `Exported ${count !== undefined ? `${count} member row(s)` : 'members'} to ${targetFile}`,
-          );
+          if (!(await isFileDescriptorPath(targetFile))) {
+            const count = typeof data === 'string' ? undefined : data.length;
+            printSuccess(
+              `Exported ${count !== undefined ? `${count} member row(s)` : 'members'} to ${targetFile}`,
+            );
+          }
         } catch (err) {
           exitWithError('member export', err);
         }

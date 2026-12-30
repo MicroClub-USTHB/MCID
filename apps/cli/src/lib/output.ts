@@ -1,7 +1,18 @@
 /* eslint-disable no-control-regex */
 import { randomBytes } from 'node:crypto';
-import { constants } from 'node:fs';
-import { link, lstat, open, rename, rm, writeFile } from 'node:fs/promises';
+import { constants, writeSync } from 'node:fs';
+import {
+  link,
+  lstat,
+  open,
+  readFile,
+  readlink,
+  realpath,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { CliError, ExitCode } from '../errors.js';
 import { colors } from './tui.js';
@@ -15,12 +26,63 @@ export function chmodHint(path: string): string {
   return `hint: run chmod 600 ${shown}`;
 }
 
+async function writeAll(
+  handle: Awaited<ReturnType<typeof open>>,
+  bytes: Buffer,
+  path: string,
+): Promise<void> {
+  for (let offset = 0; offset < bytes.length;) {
+    const result = await handle.write(bytes, offset, bytes.length - offset, offset);
+    if (result.bytesWritten === 0) throw new Error(`Could not write "${path}"`);
+    offset += result.bytesWritten;
+  }
+  await handle.sync();
+}
+
+/**
+ * Rewrites `path` in place. Used when the destination is a mount point (e.g.
+ * a Docker bind-mounted `.env`) where atomic rename fails with EBUSY. The
+ * previous content is restored if the write fails partway.
+ */
+async function replaceInPlace(path: string, bytes: Buffer): Promise<void> {
+  let previous: Buffer | undefined;
+  try {
+    previous = await readFile(path);
+  } catch {
+    previous = undefined;
+  }
+  const flags = constants.O_WRONLY | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0);
+  try {
+    const handle = await open(path, flags);
+    try {
+      await writeAll(handle, bytes, path);
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    if (previous !== undefined) {
+      try {
+        const handle = await open(path, flags);
+        try {
+          await writeAll(handle, previous, path);
+        } finally {
+          await handle.close();
+        }
+      } catch {
+        // Best effort: report the original write error.
+      }
+    }
+    throw error;
+  }
+}
+
 /**
  * Writes `content` to a private (0600) temp file in the destination's own
- * directory, syncs it, then installs it: `rename` over an existing file, or
- * a no-clobber `link` when the destination must not exist yet. A failure
- * before installation leaves the previous destination untouched; the temp
- * file is removed on every failure path.
+ * directory, syncs it, then installs it: `rename` over an existing file (or
+ * an in-place rewrite when `rename` hits a mount point), or a no-clobber
+ * `link` when the destination must not exist yet. A failure before
+ * installation leaves the previous destination untouched; the temp file is
+ * removed on every failure path.
  *
  * `verify`, when given, runs after the temp file is complete and just
  * before installation, so callers can recheck that the destination is
@@ -33,7 +95,6 @@ export async function writeFileAtomically(
 ): Promise<void> {
   const dir = dirname(path);
   const tmp = join(dir, `.${basename(path)}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`);
-  let installed = false;
   try {
     const handle = await open(
       tmp,
@@ -42,25 +103,26 @@ export async function writeFileAtomically(
     );
     try {
       if (process.platform !== 'win32') await handle.chmod(0o600);
-      const bytes = Buffer.from(content, 'utf8');
-      for (let offset = 0; offset < bytes.length;) {
-        const result = await handle.write(bytes, offset, bytes.length - offset, offset);
-        if (result.bytesWritten === 0) throw new Error(`Could not write "${path}"`);
-        offset += result.bytesWritten;
-      }
-      await handle.sync();
+      await writeAll(handle, Buffer.from(content, 'utf8'), path);
     } finally {
       await handle.close();
     }
     await options.verify?.();
     if (options.exists) {
-      await rename(tmp, path);
+      try {
+        await rename(tmp, path);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EBUSY') {
+          await replaceInPlace(path, Buffer.from(content, 'utf8'));
+        } else {
+          throw error;
+        }
+      }
     } else {
       try {
         // link() is atomic and fails rather than clobbering a destination
         // that appeared while the temp file was being written.
         await link(tmp, path);
-        installed = true;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
           throw new CliError(
@@ -70,72 +132,142 @@ export async function writeFileAtomically(
         }
         throw error;
       }
-      await rm(tmp, { force: true }).catch(() => undefined);
     }
-    installed = true;
   } finally {
-    if (!installed) await rm(tmp, { force: true }).catch(() => undefined);
+    await rm(tmp, { force: true }).catch(() => undefined);
+  }
+}
+
+async function fileDescriptorNumber(path: string): Promise<number | undefined> {
+  if (path === '/dev/stdout') return 1;
+  if (path === '/dev/stderr') return 2;
+  const direct = /^\/(?:dev\/fd|proc\/self\/fd)\/(\d+)$/.exec(path);
+  if (direct?.[1] !== undefined) return Number(direct[1]);
+  try {
+    const target = await readlink(path);
+    if (target === '/dev/stdout') return 1;
+    if (target === '/dev/stderr') return 2;
+    const match = /^\/(?:dev\/fd|proc\/self\/fd)\/(\d+)$/.exec(target);
+    return match?.[1] !== undefined ? Number(match[1]) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** True for `/dev/stdout`, `/dev/stderr`, `/dev/fd/*` and their `/proc` targets. */
+export async function isFileDescriptorPath(path: string): Promise<boolean> {
+  return (await fileDescriptorNumber(path)) !== undefined;
+}
+
+async function writeToFileDescriptor(fd: number, content: string): Promise<void> {
+  if (fd === 1) {
+    process.stdout.write(content);
+    return;
+  }
+  if (fd === 2) {
+    process.stderr.write(content);
+    return;
+  }
+  const bytes = Buffer.from(content, 'utf8');
+  for (let offset = 0; offset < bytes.length;) {
+    const written = writeSync(fd, bytes, offset, bytes.length - offset);
+    if (written === 0) throw new Error('Could not write to file descriptor');
+    offset += written;
   }
 }
 
 /**
  * Writes an exported report owner-only (0600) and refuses to clobber an
- * existing file unless --force was passed.
+ * existing regular file unless --force was passed. Non-regular destinations
+ * such as `/dev/stdout` or a pipe are written directly so exports can be
+ * piped; symlinks to regular files are followed and the target is replaced.
  */
 export async function writeExportFile(path: string, content: string, force = false): Promise<void> {
-  try {
-    // Exclusive creation prevents clobbering a path that appears concurrently.
-    await writeFile(path, content, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
-    return;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+  const fd = await fileDescriptorNumber(path);
+  if (fd !== undefined) {
     if (!force) {
       throw new CliError(
         `"${path}" already exists; pass --force to overwrite it`,
         ExitCode.Rejected,
       );
     }
+    await writeToFileDescriptor(fd, content);
+    return;
   }
 
-  let before;
+  let existing;
   try {
-    before = await lstat(path);
+    existing = await stat(path);
   } catch (error) {
-    // The file was deleted between the EEXIST and now; retry the exclusive write.
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return writeExportFile(path, content, force);
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    let linkStat;
+    try {
+      linkStat = await lstat(path);
+    } catch (lstatError) {
+      if ((lstatError as NodeJS.ErrnoException).code !== 'ENOENT') throw lstatError;
+      try {
+        // Exclusive creation prevents clobbering a path that appears concurrently.
+        await writeFile(path, content, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+        return;
+      } catch (writeError) {
+        if ((writeError as NodeJS.ErrnoException).code !== 'EEXIST') throw writeError;
+        return writeExportFile(path, content, force);
+      }
+    }
+    if (linkStat.isSymbolicLink()) {
+      if (!force) {
+        throw new CliError(
+          `"${path}" already exists; pass --force to overwrite it`,
+          ExitCode.Rejected,
+        );
+      }
+      throw new CliError(
+        `"${path}" is a symlink to a missing file; refusing to write through it`,
+        ExitCode.Rejected,
+      );
     }
     throw error;
   }
-  if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1) {
-    throw new CliError(
-      'Export destination must be a regular file without hard links',
-      ExitCode.Rejected,
-    );
+
+  if (!existing.isFile()) {
+    if (!force) {
+      throw new CliError(
+        `"${path}" already exists; pass --force to overwrite it`,
+        ExitCode.Rejected,
+      );
+    }
+    // Character devices and pipes have no file to replace.
+    await writeFile(path, content, 'utf8');
+    return;
+  }
+
+  if (!force) {
+    throw new CliError(`"${path}" already exists; pass --force to overwrite it`, ExitCode.Rejected);
+  }
+
+  const target = await realpath(path);
+  const before = await stat(target);
+  if (!before.isFile()) {
+    throw new CliError(`"${path}" is not a regular file`, ExitCode.Rejected);
   }
   if (process.platform !== 'win32' && (before.mode & 0o777) !== 0o600) {
     throw new CliError(
-      `Export destination is not private (mode 0600)\n  ${chmodHint(path)}`,
+      `Destination file is not private (mode 0600)\n  ${chmodHint(path)}`,
       ExitCode.Rejected,
     );
   }
-  await writeFileAtomically(path, content, {
+  await writeFileAtomically(target, content, {
     exists: true,
     verify: async () => {
-      const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
       try {
         const current = await handle.stat();
-        if (
-          !current.isFile() ||
-          current.nlink !== 1 ||
-          current.ino !== before.ino ||
-          current.dev !== before.dev
-        ) {
-          throw new CliError('Export destination changed during writing', ExitCode.Rejected);
+        if (!current.isFile() || current.ino !== before.ino || current.dev !== before.dev) {
+          throw new CliError('Destination file changed during writing', ExitCode.Rejected);
         }
         if (process.platform !== 'win32' && (current.mode & 0o777) !== 0o600) {
           throw new CliError(
-            `Export destination is not private (mode 0600)\n  ${chmodHint(path)}`,
+            `Destination file is not private (mode 0600)\n  ${chmodHint(path)}`,
             ExitCode.Rejected,
           );
         }

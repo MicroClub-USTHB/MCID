@@ -22,6 +22,7 @@ import {
   printTable,
   toCsv,
   writeExportFile,
+  isFileDescriptorPath,
 } from '../lib/output.js';
 import {
   addFullListOptions,
@@ -407,7 +408,9 @@ export function registerOpsCommand(program: Command): void {
           const defaultFilename = `audit-${new Date().toISOString().slice(0, 10)}.csv`;
           const path = options.file || defaultFilename;
           await writeExportFile(path, csvContent, options.force);
-          printSuccess(`Exported audit logs to ${path}`);
+          if (!(await isFileDescriptorPath(path))) {
+            printSuccess(`Exported audit logs to ${path}`);
+          }
         } catch (err) {
           exitWithError('audit export', err);
         }
@@ -638,7 +641,9 @@ export function registerOpsCommand(program: Command): void {
             `stats-${options.type || 'members'}-${new Date().toISOString().slice(0, 10)}.${format}`;
 
           await writeExportFile(target, content, options.force);
-          printSuccess(`Exported ${options.type || 'members'} stats to ${target}`);
+          if (!(await isFileDescriptorPath(target))) {
+            printSuccess(`Exported ${options.type || 'members'} stats to ${target}`);
+          }
         } catch (err) {
           exitWithError('stats export', err);
         }

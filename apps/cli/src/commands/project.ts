@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { lstat, open, stat } from 'node:fs/promises';
+import { lstat, open, realpath, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { Command } from 'commander';
 import { CliError, ExitCode, exitWithError, stripControlCharacters } from '../errors.js';
@@ -59,6 +59,8 @@ interface ProjectRecord {
 
 interface EnvDestination {
   exists: boolean;
+  /** Resolved target path, so writing through a symlink updates its target. */
+  path: string;
   content: string;
   dev?: number;
   ino?: number;
@@ -90,15 +92,28 @@ async function inspectEnvDestination(path: string, force: boolean): Promise<EnvD
           ExitCode.Rejected,
         );
       }
-      return { exists: false, content: '' };
+      return { exists: false, path, content: '' };
     }
     throw error;
   }
-  if (!fileStat.isFile() || fileStat.isSymbolicLink() || fileStat.nlink !== 1) {
-    throw new CliError(
-      'Environment output must be a regular file with no additional hard links',
-      ExitCode.Rejected,
-    );
+
+  let targetPath = path;
+  if (fileStat.isSymbolicLink()) {
+    try {
+      targetPath = await realpath(path);
+      fileStat = await stat(targetPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new CliError(
+          `Environment output "${path}" is a symlink to a missing file`,
+          ExitCode.Rejected,
+        );
+      }
+      throw error;
+    }
+  }
+  if (!fileStat.isFile()) {
+    throw new CliError('Environment output must be a regular file', ExitCode.Rejected);
   }
   if (process.platform !== 'win32' && (fileStat.mode & 0o777) !== 0o600) {
     throw new CliError(
@@ -106,12 +121,11 @@ async function inspectEnvDestination(path: string, force: boolean): Promise<EnvD
       ExitCode.Rejected,
     );
   }
-  const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  const handle = await open(targetPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
     const opened = await handle.stat();
     if (
       !opened.isFile() ||
-      opened.nlink !== 1 ||
       opened.ino !== fileStat.ino ||
       opened.dev !== fileStat.dev ||
       (process.platform !== 'win32' && (opened.mode & 0o777) !== 0o600)
@@ -125,7 +139,7 @@ async function inspectEnvDestination(path: string, force: boolean): Promise<EnvD
         ExitCode.Rejected,
       );
     }
-    return { exists: true, content, dev: opened.dev, ino: opened.ino };
+    return { exists: true, path: targetPath, content, dev: opened.dev, ino: opened.ino };
   } finally {
     await handle.close();
   }
@@ -140,22 +154,22 @@ async function writeEnvDestination(
   // and installed atomically, so a failed write never truncates the user's
   // existing environment file.
   if (!dest.exists) {
-    await writeFileAtomically(path, content, { exists: false });
+    await writeFileAtomically(dest.path, content, { exists: false });
     return;
   }
-  await writeFileAtomically(path, content, {
+  await writeFileAtomically(dest.path, content, {
     exists: true,
     verify: async () => {
-      const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      const handle = await open(dest.path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
       try {
-        const stat = await handle.stat();
-        if (!stat.isFile() || stat.nlink !== 1 || stat.dev !== dest.dev || stat.ino !== dest.ino) {
+        const current = await handle.stat();
+        if (!current.isFile() || current.dev !== dest.dev || current.ino !== dest.ino) {
           throw new CliError(
             'Environment file changed after validation; save the key and retry manually',
             ExitCode.Rejected,
           );
         }
-        if (process.platform !== 'win32' && (stat.mode & 0o777) !== 0o600) {
+        if (process.platform !== 'win32' && (current.mode & 0o777) !== 0o600) {
           throw new CliError(
             `Environment output is not a private regular file\n  ${chmodHint(path)}`,
             ExitCode.Rejected,

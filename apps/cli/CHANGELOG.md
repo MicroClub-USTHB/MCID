@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `project create --json` now requires `--reveal` (exiting `64` before creating the project otherwise), and forced overwrites on export files or `--env-out` require an existing `0600` regular file with no symlink or extra hard links. Mode refusals hint `chmod 600 <path>`, replacements are written atomically so a failed write keeps the previous file, `project create` grant failures name the server and HTTP status, and unreachable-MCID errors show the base URL.
+- `project create --json` now requires `--reveal` (exiting `64` before creating the project otherwise), and existing export files or `--env-out` files must be `0600` on POSIX (mode refusals hint `chmod 600 <path>`); symlinks to regular files are followed. Replacements are written atomically so a failed write keeps the previous file, a bind-mounted file is updated in place, export destinations like `/dev/stdout` write directly for piping, and `dev env --file` and `webhook submissions export` use the same safe writes. `project create` grant failures name the server and HTTP status, and unreachable-MCID errors show the base URL.
 - A conflicting output pair (`--json` with `-o csv`, or `-q` with JSON or CSV) or an unknown `-o` value exits with code `64` before any request.
 - `webhook submissions --page` and `--all` page on the API (`--limit` is at most 200), so later pages are no longer empty.
 

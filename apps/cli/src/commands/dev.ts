@@ -1,12 +1,19 @@
 import { randomBytes } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { Command } from 'commander';
 import { openBrowser } from '../browser.js';
 import { configPath, loadConfig, normalizeBaseUrl, resolveProfileName } from '../config.js';
 import { defaultKeyProvider } from '../crypto-store.js';
 import { CliError, ExitCode, exitWithError } from '../errors.js';
 import { ApiClient } from '../lib/client.js';
-import { formatDate, printJson, printKeyValue, printSuccess } from '../lib/output.js';
+import {
+  formatDate,
+  printJson,
+  printKeyValue,
+  printSuccess,
+  writeExportFile,
+  isFileDescriptorPath,
+} from '../lib/output.js';
 import { resolveMember, resolveProject, resolveServer } from '../lib/resolver.js';
 import { startCallbackListener } from '../login-flow.js';
 import { promptConfirm } from '../lib/prompts.js';
@@ -510,8 +517,10 @@ export function registerDevCommand(program: Command): void {
           ].join('\n');
 
           if (options.file) {
-            await writeFile(options.file, `${envBlock}\n`, { encoding: 'utf8', mode: 0o600 });
-            printSuccess(`Wrote project configuration to ${options.file}`);
+            await writeExportFile(options.file, `${envBlock}\n`, true);
+            if (!(await isFileDescriptorPath(options.file))) {
+              printSuccess(`Wrote project configuration to ${options.file}`);
+            }
           } else {
             process.stdout.write(`${envBlock}\n`);
           }
