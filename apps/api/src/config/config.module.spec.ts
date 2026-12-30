@@ -198,6 +198,24 @@ describe('configuration validation', () => {
     expect(error?.message).toBe(message);
   });
 
+  // ConfigModule validates with abortEarly off, which would also run the URL
+  // checks on a value that is not a URL at all.
+  it.each(['development', 'production'])(
+    'reports a BASE_URL without a scheme once in %s',
+    (env) => {
+      const { error } = configValidationSchema.validate(
+        { ...requiredConfig, NODE_ENV: env, BASE_URL: 'mcid.example' },
+        { abortEarly: false },
+      );
+
+      expect(
+        error?.details
+          .filter((detail) => detail.path[0] === 'BASE_URL')
+          .map((detail) => detail.message),
+      ).toEqual(['BASE_URL must be an http or https URL']);
+    },
+  );
+
   it.each([
     ['development', 'http://localhost:3000'],
     ['test', 'http://localhost:3000'],

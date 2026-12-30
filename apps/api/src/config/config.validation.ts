@@ -40,6 +40,9 @@ const baseUrlSchema = Joi.string()
     }
     return value;
   })
+  // Stop at the first failing rule, so the checks above never parse a value
+  // that is not a URL. Other variables are still all reported.
+  .prefs({ abortEarly: true })
   .messages({
     'any.required':
       'BASE_URL is required in production. Set the public address of the API, for example https://mcid.microclub.dz',
