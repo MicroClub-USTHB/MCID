@@ -34,8 +34,11 @@ MCID_REDIRECT_URI=http://localhost:3000/callback
   and a symlink to a missing file is refused.
   The command refuses to replace an existing `MCID_API_KEY` unless you pass
   `--force`. It checks the file before creating the project and checks again before
-  writing. Saves are atomic, so a failed write leaves the old file intact; a
-  bind-mounted file that cannot be replaced is updated in place.
+  writing. Saves are atomic. A file that
+  cannot be replaced, such as a bind mount or one in a folder you cannot write, is
+  updated in place: the old content is restored if the write fails, but a process
+  killed mid-write can leave it partial. The mode check is best-effort, concurrent
+  writers are not locked out and Windows ACLs are not checked.
 - If the project is created but a server grant, redirect URI, or file write fails, the
   command returns a nonzero status. Save the one-time key from stdout and follow the
   error on stderr; do not create the project again blindly.
@@ -75,7 +78,5 @@ mcid-cli project access log --project portal
 
 `grant` validates `--scope` and `--operation` against the shared contracts before any
 request. When you omit `--operation` it keeps the operations the grant already has.
-
-> File-safety limits: the mode check is best-effort with a TOCTOU window and concurrent writers are not locked out, Windows ACLs are not checked. Replacements are written to a private temporary file in the same directory and renamed into place (bind-mounted files fall back to an in-place rewrite), so a failed write leaves the previous file intact.
 
 Source: `apps/cli/src/commands/project.ts`, `apps/cli/src/commands/dev.ts`.

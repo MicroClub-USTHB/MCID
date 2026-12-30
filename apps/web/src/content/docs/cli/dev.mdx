@@ -35,8 +35,9 @@ mcid-cli dev env --project portal --file .env
 ```
 
 `token refresh` requires `--reveal` before calling the API, then prints the new pair in full, because the old one stops working as soon
-as the call returns. `dev check` prints allowed or denied per permission. `dev env
---file` writes the block owner-only and replaces an existing file atomically, so a
-failed save keeps the old file.
+as the call returns. `dev check` prints allowed or denied per permission. In an existing file,
+`dev env --file` sets `MCID_API_URL` and `MCID_API_KEY`, adds `MCID_REDIRECT_URI` when
+it is missing and keeps every other line. A new file is owner-only, and an existing one
+must already have mode `0600` on POSIX.
 
 Source: `apps/cli/src/commands/dev.ts`.
