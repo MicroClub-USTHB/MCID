@@ -17,6 +17,7 @@ const SCOPE_LABELS: Record<ProjectScope, string> = {
   manage_roles: 'Manage roles',
   manage_channels: 'Manage channels',
   manage_events: 'Manage events',
+  verify_identities: 'Verify identities',
 };
 
 const SCOPE_HINTS: Record<ProjectScope, string> = {
@@ -27,6 +28,7 @@ const SCOPE_HINTS: Record<ProjectScope, string> = {
   manage_roles: 'Create roles and grant or remove them for members',
   manage_channels: 'Create and configure Discord channels for the project',
   manage_events: 'Create and manage scheduled Discord events',
+  verify_identities: 'Save account links the project proved the member owns',
 };
 
 function ScopeSelector({ selected, onChange, disabled = false }: ScopeSelectorProps) {

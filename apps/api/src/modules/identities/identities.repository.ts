@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, ne, or } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { DRIZZLE } from '../../database/database.module';
 import type { DrizzleExecutor } from '../../database/database.constants';
@@ -8,8 +8,19 @@ import {
   members,
   memberIdentities,
   serverMemberRoles,
+  serverMembers,
 } from '../../database/entities';
 import type { MemberIdentity } from '../../database/entities';
+
+export type VerifiedLinkResult =
+  | {
+      status: 'linked';
+      identity: MemberIdentity;
+      /** Members whose unverified link to this account was removed. */
+      replaced: string[];
+    }
+  | { status: 'not_member' }
+  | { status: 'taken' };
 
 @Injectable()
 export class IdentitiesRepository {
@@ -121,5 +132,88 @@ export class IdentitiesRepository {
       handle: r.handle,
       verified: r.verifiedAt !== null,
     }));
+  }
+
+  /**
+   * Saves an account whose ownership the calling project proved. In one
+   * transaction: the member must be active in the server; another member's
+   * verified link to the same account (same handle or same provider id) wins;
+   * another member's unverified link to the handle is removed.
+   */
+  async linkVerified(data: {
+    serverId: string;
+    memberId: string;
+    provider: string;
+    handle: string;
+    externalId: string;
+  }): Promise<VerifiedLinkResult> {
+    return this.db.transaction(async (tx) => {
+      const [membership] = await tx
+        .select({ memberId: serverMembers.memberId })
+        .from(serverMembers)
+        .where(
+          and(
+            eq(serverMembers.serverId, data.serverId),
+            eq(serverMembers.memberId, data.memberId),
+            eq(serverMembers.isActive, true),
+          ),
+        )
+        .limit(1);
+      if (membership === undefined) return { status: 'not_member' };
+
+      const holders = await tx
+        .select({
+          memberId: memberIdentities.memberId,
+          verifiedAt: memberIdentities.verifiedAt,
+        })
+        .from(memberIdentities)
+        .where(
+          and(
+            eq(memberIdentities.provider, data.provider),
+            ne(memberIdentities.memberId, data.memberId),
+            or(
+              eq(memberIdentities.handle, data.handle),
+              eq(memberIdentities.externalId, data.externalId),
+            ),
+          ),
+        );
+      if (holders.some((holder) => holder.verifiedAt !== null)) {
+        return { status: 'taken' };
+      }
+
+      const replaced = holders.map((holder) => holder.memberId);
+      if (replaced.length > 0) {
+        await tx
+          .delete(memberIdentities)
+          .where(
+            and(
+              eq(memberIdentities.provider, data.provider),
+              inArray(memberIdentities.memberId, replaced),
+            ),
+          );
+      }
+
+      const now = new Date();
+      const [identity] = await tx
+        .insert(memberIdentities)
+        .values({
+          memberId: data.memberId,
+          provider: data.provider,
+          handle: data.handle,
+          externalId: data.externalId,
+          verifiedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [memberIdentities.memberId, memberIdentities.provider],
+          set: {
+            handle: data.handle,
+            externalId: data.externalId,
+            verifiedAt: now,
+            updatedAt: now,
+          },
+        })
+        .returning();
+      return { status: 'linked', identity, replaced };
+    });
   }
 }

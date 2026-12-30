@@ -181,6 +181,27 @@ describe('ServerAccessMatrix', () => {
     });
   });
 
+  it('lets the admin opt in to verify_identities', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    const onChange = vi.fn();
+
+    render(
+      <ServerAccessMatrix
+        projectId="proj_1"
+        servers={servers}
+        accessMap={accessMap(grantedEntry)}
+        onChange={onChange}
+      />
+    );
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Verify identities on Main' }));
+
+    expect(onChange).toHaveBeenCalledWith('srv_1', {
+      operations: grantedOps,
+      scopes: ['read_members', 'verify_identities'],
+    });
+  });
+
   it('emits a scope change alongside the current operations', async () => {
     const { default: userEvent } = await import('@testing-library/user-event');
     const onChange = vi.fn();

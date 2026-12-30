@@ -9,7 +9,7 @@ These endpoints are for the backends and browsers of Micro Club projects. A back
 
 The endpoints the admin dashboard uses are in the [Admin API](/docs/api-reference/admin/overview).
 
-52 endpoints in 12 groups.
+53 endpoints in 12 groups.
 
 ## Authentication
 
@@ -51,6 +51,7 @@ The endpoints the admin dashboard uses are in the [Admin API](/docs/api-referenc
 | Method | Path | Summary |
 | --- | --- | --- |
 | `GET` | `/api/identities` | [List linked accounts for a provider](/docs/api-reference/project/identities#list-linked-accounts-for-a-provider) |
+| `PUT` | `/api/servers/{serverId}/members/{discordId}/identities/{provider}` | [Save an account the member proved they own](/docs/api-reference/project/identities#save-an-account-the-member-proved-they-own) |
 
 ## Inbound Webhooks (Ingest)
 

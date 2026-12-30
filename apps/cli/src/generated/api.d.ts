@@ -2262,6 +2262,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/servers/{serverId}/members/{discordId}/identities/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save an account the member proved they own
+         * @description For a project that made the member sign in with the provider (for GitHub, an OAuth sign-in) and read the account from it. The link is stored as verified. It replaces the member's own link and any other member's unverified link to the same username. It is refused when another member already verified that account, by username or by id.
+         */
+        put: operations["MemberIdentitiesController_linkVerified"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/servers/{serverId}/members/{discordId}/permissions": {
         parameters: {
             query?: never;
@@ -3434,6 +3454,18 @@ export interface components {
             /** @description Every key published now: the one signing, the next one (published a day before it signs) and the previous one (kept a day after it stops). Empty until the first key exists. */
             keys: components["schemas"]["PublicJwkDto"][];
         };
+        LinkVerifiedIdentityDto: {
+            /**
+             * @description The provider's stable account id (for GitHub, the numeric `id` from `GET /user`). It identifies the account after a username change.
+             * @example 583231
+             */
+            externalId: string;
+            /**
+             * @description The username the provider returned for the signed-in account (for GitHub, `login` from `GET /user`).
+             * @example octocat
+             */
+            handle: string;
+        };
         LogoutAllDto: {
             /**
              * @description Member ID (Discord ID) to logout from all devices
@@ -3859,13 +3891,13 @@ export interface components {
         };
         ProjectServerAccessDto: {
             /**
-             * @description Scopes to grant for this server. If omitted, every scope except opt-in scopes (manage_roles, manage_channels, manage_events) is granted.
+             * @description Scopes to grant for this server. If omitted, every scope except opt-in scopes (manage_roles, manage_channels, manage_events, verify_identities) is granted.
              * @example [
              *       "read_members",
              *       "check_permissions"
              *     ]
              */
-            scopes?: ("read_members" | "check_permissions" | "read_inbound_submissions" | "manage_inbound_webhooks" | "manage_roles" | "manage_channels" | "manage_events")[];
+            scopes?: ("read_members" | "check_permissions" | "read_inbound_submissions" | "manage_inbound_webhooks" | "manage_roles" | "manage_channels" | "manage_events" | "verify_identities")[];
             /** @example 123456789012345678 */
             serverId: string;
         };
@@ -4193,13 +4225,13 @@ export interface components {
         SetProjectServerAccessDto: {
             operations?: components["schemas"]["AccessOperationsDto"];
             /**
-             * @description Scopes granted to this project for this server. If omitted, keeps the current scopes, or for a new grant every scope except the opt-in scopes (manage_roles, manage_channels, manage_events).
+             * @description Scopes granted to this project for this server. If omitted, keeps the current scopes, or for a new grant every scope except the opt-in scopes (manage_roles, manage_channels, manage_events, verify_identities).
              * @example [
              *       "read_members",
              *       "check_permissions"
              *     ]
              */
-            scopes?: ("read_members" | "check_permissions" | "read_inbound_submissions" | "manage_inbound_webhooks" | "manage_roles" | "manage_channels" | "manage_events")[];
+            scopes?: ("read_members" | "check_permissions" | "read_inbound_submissions" | "manage_inbound_webhooks" | "manage_roles" | "manage_channels" | "manage_events" | "verify_identities")[];
         };
         SettingValueDto: {
             /** @description Whether PATCH /api/admin/settings accepts it */
@@ -4601,6 +4633,23 @@ export interface components {
             member: components["schemas"]["AuthMemberResponseDto"];
             /** @description Member's roles in the verified Discord server */
             roles: components["schemas"]["RoleResponseDto"][];
+        };
+        VerifiedIdentityResponseDto: {
+            /** @example 583231 */
+            externalId: string | null;
+            /**
+             * @description Stored lowercase.
+             * @example octocat
+             */
+            handle: string;
+            /** @example 123456789012345678 */
+            memberId: string;
+            /** @example github */
+            provider: string;
+            /** @example true */
+            verified: boolean;
+            /** @example 2026-12-24T10:00:00.000Z */
+            verifiedAt: string | null;
         };
         WebhookCreatedResponseDto: {
             /**
@@ -6115,7 +6164,7 @@ export interface operations {
                 /** @description Filter by server ID. */
                 serverId?: string;
                 /** @description Filter by scope. */
-                scope?: "read_members" | "check_permissions" | "read_inbound_submissions" | "manage_inbound_webhooks" | "manage_roles" | "manage_channels" | "manage_events";
+                scope?: "read_members" | "check_permissions" | "read_inbound_submissions" | "manage_inbound_webhooks" | "manage_roles" | "manage_channels" | "manage_events" | "verify_identities";
                 /** @description Filter by project name (partial, case-insensitive). */
                 projectName?: string;
             };
@@ -6161,7 +6210,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description Filter projects by required scope. */
-                scope?: "read_members" | "check_permissions" | "read_inbound_submissions" | "manage_inbound_webhooks" | "manage_roles" | "manage_channels" | "manage_events";
+                scope?: "read_members" | "check_permissions" | "read_inbound_submissions" | "manage_inbound_webhooks" | "manage_roles" | "manage_channels" | "manage_events" | "verify_identities";
                 /** @description Filter by project active status. */
                 isActive?: boolean;
             };
@@ -6628,7 +6677,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description Filter servers by required scope. */
-                scope?: "read_members" | "check_permissions" | "read_inbound_submissions" | "manage_inbound_webhooks" | "manage_roles" | "manage_channels" | "manage_events";
+                scope?: "read_members" | "check_permissions" | "read_inbound_submissions" | "manage_inbound_webhooks" | "manage_roles" | "manage_channels" | "manage_events" | "verify_identities";
             };
             header?: never;
             path: {
@@ -10734,6 +10783,71 @@ export interface operations {
             };
             /** @description Member not found in this server. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    MemberIdentitiesController_linkVerified: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Discord server ID */
+                serverId: string;
+                /** @description Discord member ID */
+                discordId: string;
+                provider: "github";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkVerifiedIdentityDto"];
+            };
+        };
+        responses: {
+            /** @description Link saved as verified */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerifiedIdentityResponseDto"];
+                };
+            };
+            /** @description Unknown provider, or invalid username or account id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Project lacks the verify_identities scope on this server */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Server not found, or the member is not in it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Another member already verified this account */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

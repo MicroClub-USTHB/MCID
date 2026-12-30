@@ -20,6 +20,7 @@ const PROJECT_SCOPES: readonly ProjectScope[] = [
   'manage_roles',
   'manage_channels',
   'manage_events',
+  'verify_identities',
 ];
 const PROJECT_OPERATIONS: readonly ProjectOperation[] = [
   'READ',
@@ -41,6 +42,7 @@ const SCOPE_LABELS: Record<ProjectScope, string> = {
   manage_roles: 'Manage roles',
   manage_channels: 'Manage channels',
   manage_events: 'Manage events',
+  verify_identities: 'Verify identities',
 };
 
 export interface ServerAccessChange {

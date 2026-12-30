@@ -23,6 +23,7 @@ export enum ProjectScope {
   MANAGE_ROLES = 'manage_roles',
   MANAGE_CHANNELS = 'manage_channels',
   MANAGE_EVENTS = 'manage_events',
+  VERIFY_IDENTITIES = 'verify_identities',
 }
 
 /** What a grant gets when it names no scopes: every scope except the opt-in ones. */
@@ -37,7 +38,7 @@ export class ProjectServerAccessDto {
 
   @ApiPropertyOptional({
     description:
-      'Scopes to grant for this server. If omitted, every scope except opt-in scopes (manage_roles, manage_channels, manage_events) is granted.',
+      'Scopes to grant for this server. If omitted, every scope except opt-in scopes (manage_roles, manage_channels, manage_events, verify_identities) is granted.',
     example: ['read_members', 'check_permissions'],
     enum: ProjectScope,
     isArray: true,
