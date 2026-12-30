@@ -399,9 +399,9 @@ describe('project create', () => {
           {
             routes: baseRoutes({
               'POST /admin/projects': async () => {
-                // Directory becomes unwritable, so creating the replacement
-                // file fails; the original must survive untouched.
-                await chmod(tmp, 0o555);
+                // The folder becomes unreachable, so saving fails; the
+                // original must survive untouched.
+                await chmod(tmp, 0o000);
                 return json({ apiKey: 'mcid_live_onceonlykey123', project: projectRecord }, 201);
               },
             }),

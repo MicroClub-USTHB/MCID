@@ -152,7 +152,7 @@ describe('dev env --file', () => {
   );
 
   it.skipIf(process.platform === 'win32')(
-    'keeps the old .env intact when saving fails',
+    'saves an existing .env in a folder that cannot be written',
     async () => {
       const tmp = await mkdtemp(join(tmpdir(), 'mcid-env-fail-'));
       const target = join(tmp, '.env');
@@ -163,8 +163,10 @@ describe('dev env --file', () => {
           ['dev', 'env', '--file', target, '--api-key', 'mcid_live_supersecret'],
           { routes: baseRoutes() },
         );
-        expect(result.exitCode).not.toBe(0);
-        expect(await readFile(target, 'utf8')).toBe('OLD=value\n');
+        expect(result.exitCode).toBe(0);
+        const content = await readFile(target, 'utf8');
+        expect(content).toContain('OLD=value\n');
+        expect(content).toContain('MCID_API_KEY=mcid_live_supersecret\n');
       } finally {
         await chmod(tmp, 0o755);
         await rm(tmp, { recursive: true, force: true });

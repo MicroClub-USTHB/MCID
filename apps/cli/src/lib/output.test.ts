@@ -136,7 +136,7 @@ describe('writeExportFile', () => {
   );
 
   it.skipIf(process.platform === 'win32')(
-    'leaves the existing report intact when the replacement cannot be created',
+    'rewrites the report in place when its folder cannot be written',
     async () => {
       const dir = await mkdtemp(join(tmpdir(), 'mcid-export-writefail-'));
       try {
@@ -144,13 +144,29 @@ describe('writeExportFile', () => {
         await writeFile(target, 'old', { mode: 0o600 });
         await chmod(dir, 0o555);
         try {
-          await expect(writeExportFile(target, 'new', true)).rejects.toThrow();
+          await writeExportFile(target, 'new', true);
         } finally {
           await chmod(dir, 0o755);
         }
-        expect(await readFile(target, 'utf8')).toBe('old');
+        expect(await readFile(target, 'utf8')).toBe('new');
       } finally {
         await chmod(dir, 0o755).catch(() => undefined);
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'leaves the existing report intact when the replacement cannot be created',
+    async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'mcid-export-longname-'));
+      try {
+        // The temporary file's name would pass the 255 byte limit.
+        const target = join(dir, 'r'.repeat(240));
+        await writeFile(target, 'old', { mode: 0o600 });
+        await expect(writeExportFile(target, 'new', true)).rejects.toThrow('ENAMETOOLONG');
+        expect(await readFile(target, 'utf8')).toBe('old');
+      } finally {
         await rm(dir, { recursive: true, force: true });
       }
     },

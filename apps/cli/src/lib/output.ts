@@ -95,15 +95,23 @@ export async function writeFileAtomically(
 ): Promise<void> {
   const dir = dirname(path);
   const tmp = join(dir, `.${basename(path)}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`);
+  const bytes = Buffer.from(content, 'utf8');
   try {
-    const handle = await open(
-      tmp,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
-      0o600,
-    );
+    let handle;
+    try {
+      handle = await open(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
+    } catch (error) {
+      // A folder that cannot be written, or a `.env` mounted into a read-only
+      // container, still allows rewriting the file itself.
+      const code = (error as NodeJS.ErrnoException).code ?? '';
+      if (!options.exists || !['EACCES', 'EPERM', 'EROFS'].includes(code)) throw error;
+      await options.verify?.();
+      await replaceInPlace(path, bytes);
+      return;
+    }
     try {
       if (process.platform !== 'win32') await handle.chmod(0o600);
-      await writeAll(handle, Buffer.from(content, 'utf8'), path);
+      await writeAll(handle, bytes, path);
     } finally {
       await handle.close();
     }
@@ -113,7 +121,7 @@ export async function writeFileAtomically(
         await rename(tmp, path);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'EBUSY') {
-          await replaceInPlace(path, Buffer.from(content, 'utf8'));
+          await replaceInPlace(path, bytes);
         } else {
           throw error;
         }
