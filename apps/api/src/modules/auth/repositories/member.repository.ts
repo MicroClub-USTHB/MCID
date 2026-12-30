@@ -229,11 +229,16 @@ export class MemberRepository {
       position?: number;
     }[],
   ): Promise<void> {
-    // 1. Ensure server_members row exists
+    // 1. Ensure server_members row exists and is marked active (Discord just
+    // confirmed membership, so a member who rejoined while the bot was offline
+    // can sign in without waiting for the next sync).
     await this.db
       .insert(schema.serverMembers)
-      .values({ memberId, serverId, joinedAt: new Date() })
-      .onConflictDoNothing();
+      .values({ memberId, serverId, joinedAt: new Date(), isActive: true })
+      .onConflictDoUpdate({
+        target: [schema.serverMembers.serverId, schema.serverMembers.memberId],
+        set: { isActive: true },
+      });
 
     if (discordRoles.length === 0) return;
 

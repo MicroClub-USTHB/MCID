@@ -57,10 +57,16 @@ export class SsoSessionRepository {
       .where(eq(schema.ssoSessions.tokenHash, hashSsoToken(token)));
   }
 
-  async deleteByMemberId(memberId: string, tx: DrizzleDB = this.db) {
-    await tx
+  async deleteByMemberId(
+    memberId: string,
+    tx: DrizzleDB = this.db,
+  ): Promise<number> {
+    const deleted = await tx
       .delete(schema.ssoSessions)
-      .where(eq(schema.ssoSessions.memberId, memberId));
+      .where(eq(schema.ssoSessions.memberId, memberId))
+      .returning({ id: schema.ssoSessions.id });
+
+    return deleted.length;
   }
 
   async deleteExpired(tx: DrizzleDB = this.db) {

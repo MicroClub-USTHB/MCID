@@ -6,6 +6,7 @@ import { PermissionCacheService } from '../../permissions/permission-cache.servi
 import { ServersRepository } from '../../servers/servers.repository';
 import { AdminAccessService } from '../../admin-access/admin-access.service';
 import { AuditService } from '../../audit/audit.service';
+import { SessionRevocationService } from '../../auth/services/session-revocation.service';
 
 const mockMemberRepo = {
   upsertMember: jest.fn(),
@@ -37,6 +38,11 @@ const mockAdminAccess = {
 };
 
 const mockAudit = { logAction: jest.fn() };
+
+const mockSessionRevocation = {
+  revokeOnMemberLeft: jest.fn(),
+  revokeOnRoleLoss: jest.fn(),
+};
 
 const rootGuild: any = {
   id: 'guild-1',
@@ -91,6 +97,10 @@ describe('MemberSyncService', () => {
         { provide: ServersRepository, useValue: mockServersRepo },
         { provide: AdminAccessService, useValue: mockAdminAccess },
         { provide: AuditService, useValue: mockAudit },
+        {
+          provide: SessionRevocationService,
+          useValue: mockSessionRevocation,
+        },
       ],
     }).compile();
     service = module.get(MemberSyncService);
@@ -329,6 +339,40 @@ describe('MemberSyncService', () => {
 
       await service.handleMemberUpdate(same, same);
       expect(mockMemberRepo.upsertMember).not.toHaveBeenCalled();
+    });
+
+    it('computes lost roles from previousRoleIds rather than oldMember.roles.cache', async () => {
+      mockMemberRepo.upsertServerMembership.mockResolvedValue(undefined);
+      mockMemberRepo.replaceMemberRoles.mockResolvedValue([
+        'role-kept',
+        'role-lost-uncached',
+      ]);
+      mockSyncLog.recordEventChange.mockResolvedValue(undefined);
+
+      const oldMember = makeGuildMember({
+        roles: {
+          cache: new Map([['role-kept', { id: 'role-kept' }]]),
+        },
+      });
+      oldMember.roles.cache.every = (fn: any) =>
+        [...oldMember.roles.cache.values()].every(fn);
+
+      const newMember = makeGuildMember({
+        roles: {
+          cache: new Map([
+            ['role-kept', { id: 'role-kept' }],
+            ['role-added', { id: 'role-added' }],
+          ]),
+        },
+      });
+
+      await service.handleMemberUpdate(oldMember, newMember);
+
+      expect(mockSessionRevocation.revokeOnRoleLoss).toHaveBeenCalledWith(
+        'user-1',
+        'guild-1',
+        ['role-lost-uncached'],
+      );
     });
   });
 

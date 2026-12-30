@@ -11,6 +11,7 @@ import { CallbackCodeRepository } from './repositories/callback-code.repository'
 import { AdminCliCodeRepository } from './repositories/admin-cli-code.repository';
 import { DiscordService } from '../discord/discord.service';
 import { ProjectsRepository } from '../projects/projects.repository';
+import { ProjectAccessService } from '../projects/project-access.service';
 import { DRIZZLE } from '../../database/database.module';
 import { DiscordIdentityService } from './services/discord-identity.service';
 import { SessionIssuanceService } from './services/session-issuance.service';
@@ -88,6 +89,11 @@ const mockDiscordIdentityService = {
 const mockSessionIssuanceService = {
   issueSession: jest.fn(),
 };
+
+const mockProjectAccessService = {
+  mayUse: jest.fn().mockResolvedValue(true),
+  decide: jest.fn().mockResolvedValue({ allowed: true }),
+};
 const mockConfig = {
   get: jest.fn((key: string) => {
     const map: Record<string, string | number> = {
@@ -135,6 +141,10 @@ describe('AuthService', () => {
         { provide: CallbackCodeRepository, useValue: mockCallbackCodeRepo },
         { provide: AdminCliCodeRepository, useValue: mockAdminCliCodeRepo },
         { provide: ProjectsRepository, useValue: mockProjectsRepo },
+        {
+          provide: ProjectAccessService,
+          useValue: mockProjectAccessService,
+        },
         { provide: ConfigService, useValue: mockConfig },
         { provide: DiscordService, useValue: mockDiscordService },
         {

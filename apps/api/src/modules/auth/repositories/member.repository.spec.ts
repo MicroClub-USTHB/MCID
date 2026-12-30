@@ -257,11 +257,17 @@ describe('MemberRepository (auth)', () => {
       expect(db.insert).toHaveBeenCalledTimes(3);
     });
 
-    it('skips role inserts when discordRoles is empty', async () => {
+    it('skips role inserts when discordRoles is empty and reactivates on conflict', async () => {
       const db = buildSequentialDb([[]]);
       const repo = await buildRepo(db);
       await repo.syncMemberServerData('mem-1', 'srv-1', []);
       expect(db.insert).toHaveBeenCalledTimes(1);
+      const membershipChain = db.insert.mock.results[0].value;
+      expect(membershipChain.onConflictDoUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          set: { isActive: true },
+        }),
+      );
     });
   });
 });
