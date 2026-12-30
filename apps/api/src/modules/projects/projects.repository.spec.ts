@@ -210,6 +210,17 @@ describe('ProjectsRepository', () => {
       ).toBe(false);
     });
 
+    it.each([
+      'https://a.com/cb/',
+      'https://A.com/cb',
+      'https://a.com/cb?extra=1',
+      'https://a.com:443/cb',
+    ])('requires an exact match for %s', async (candidate) => {
+      const db = buildSequentialDb([[{ redirectUri: 'https://a.com/cb' }]]);
+      const repo = await buildRepo(db);
+      expect(await repo.isRedirectUriAllowed('proj-1', candidate)).toBe(false);
+    });
+
     it('returns false when project has no redirectUri', async () => {
       const db = buildSequentialDb([[{ redirectUri: null }]]);
       const repo = await buildRepo(db);

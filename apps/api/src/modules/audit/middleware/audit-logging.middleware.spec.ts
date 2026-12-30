@@ -101,6 +101,23 @@ describe('AuditLoggingMiddleware', () => {
     });
   });
 
+  it('audits project deletion as a deleted project', () => {
+    run({
+      method: 'DELETE',
+      url: '/api/admin/projects/project-1',
+      statusCode: 204,
+      memberId: 'admin-1',
+    });
+
+    expect(repo.insert.mock.calls[0][0]).toMatchObject({
+      actorId: 'admin-1',
+      actionType: 'project',
+      action: 'deleted',
+      entityType: 'project',
+      entityId: 'project-1',
+    });
+  });
+
   it.each([
     {
       method: 'POST',

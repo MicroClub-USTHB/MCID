@@ -39,6 +39,7 @@ function wrapper({ children }: { children: ReactNode }) {
 beforeEach(() => {
   server.use(
     http.get(`${API_URL}/admin/projects/proj_1`, () => HttpResponse.json(project)),
+    http.get(`${API_URL}/admin/projects/proj_1/clients`, () => HttpResponse.json([])),
     http.get(`${API_URL}/admin/projects/proj_1/api-key`, () =>
       HttpResponse.json({
         projectId: 'proj_1',
@@ -66,30 +67,46 @@ describe('project pages', () => {
     expect(screen.queryByRole('heading', { name: 'Access audit log' })).toBeNull();
   });
 
-  it('lists the stored redirect URIs and appends a new one to them', async () => {
+  it('lists client redirect URIs and adds another URI to that client', async () => {
     let saved: unknown = null;
+    const client = {
+      clientId: 'mc_cl_web',
+      projectId: 'proj_1',
+      name: 'Website web',
+      kind: 'web',
+      authMethod: 'client_secret_basic',
+      secretPrefix: 'mc_cs_abc12345',
+      secretCreatedAt: '2026-08-01T10:00:00.000Z',
+      secretLastUsedAt: null,
+      postLogoutRedirectUris: [],
+      backchannelLogoutUri: null,
+      isActive: true,
+      createdAt: '2026-08-01T10:00:00.000Z',
+      updatedAt: '2026-08-01T10:00:00.000Z',
+      redirectUris: ['https://a.test/cb', 'https://b.test/cb'],
+    };
     server.use(
-      http.get(`${API_URL}/admin/projects/proj_1`, () =>
-        HttpResponse.json({ ...project, redirectUri: 'https://a.test/cb, https://b.test/cb' })
-      ),
-      http.patch(`${API_URL}/admin/projects/proj_1/redirect-uri`, async ({ request }) => {
-        saved = await request.json();
-        return HttpResponse.json({ projectId: 'proj_1', redirectUri: '' });
-      })
+      http.get(`${API_URL}/admin/projects/proj_1/clients`, () => HttpResponse.json([client])),
+      http.post(
+        `${API_URL}/admin/projects/proj_1/clients/:clientId/redirect-uris`,
+        async ({ request }) => {
+          saved = await request.json();
+          return HttpResponse.json(client);
+        }
+      )
     );
     render(<ProjectDetailView id="proj_1" />, { wrapper });
 
     expect(await screen.findByText('https://a.test/cb')).toBeInTheDocument();
     expect(screen.getByText('https://b.test/cb')).toBeInTheDocument();
 
-    await userEvent.type(screen.getByLabelText('New redirect URI'), 'https://c.test/cb');
-    await userEvent.click(screen.getByRole('button', { name: 'Add' }));
-
-    await waitFor(() =>
-      expect(saved).toEqual({
-        redirectUri: 'https://a.test/cb, https://b.test/cb, https://c.test/cb',
-      })
+    await userEvent.type(
+      screen.getByLabelText('Redirect URI for Website web'),
+      'https://c.test/cb'
     );
+    await userEvent.click(screen.getByRole('button', { name: 'Add URI' }));
+
+    await waitFor(() => expect(saved).toEqual({ uri: 'https://c.test/cb' }));
   });
 
   it('has no back button; the sidebar and breadcrumbs lead back to the list', async () => {

@@ -28,6 +28,7 @@ describe('treeSections', () => {
 
     expect(integrate.pages.map((page) => page.url)).toEqual([
       '/docs/integrate/sso',
+      '/docs/integrate/clients',
       '/docs/integrate/api-keys',
       '/docs/integrate/roles-and-permissions',
       '/docs/integrate/inbound-webhooks/overview',

@@ -13,4 +13,5 @@ export const projectKeys = {
     [...projectKeys.all, 'access-matrix', params] as const,
   accessAudit: (params?: ListAccessAuditParams) =>
     [...projectKeys.all, 'access-audit', params] as const,
+  clients: (projectId: string) => [...projectKeys.all, 'clients', projectId] as const,
 };

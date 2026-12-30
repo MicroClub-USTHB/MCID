@@ -59,6 +59,52 @@ const ROUTE_MAP: [RegExp, string, RouteAction][] = [
     'POST',
     { actionType: 'project', action: 'key_generated', entityType: 'project' },
   ],
+  [
+    /^\/admin\/projects\/[^/]+\/clients$/,
+    'POST',
+    { actionType: 'project', action: 'client_created', entityType: 'client' },
+  ],
+  [
+    /^\/admin\/projects\/[^/]+\/clients\/[^/]+$/,
+    'PATCH',
+    { actionType: 'project', action: 'client_updated', entityType: 'client' },
+  ],
+  [
+    /^\/admin\/projects\/[^/]+\/clients\/[^/]+\/deactivate$/,
+    'POST',
+    {
+      actionType: 'project',
+      action: 'client_deactivated',
+      entityType: 'client',
+    },
+  ],
+  [
+    /^\/admin\/projects\/[^/]+\/clients\/[^/]+\/rotate-secret$/,
+    'POST',
+    {
+      actionType: 'project',
+      action: 'client_secret_rotated',
+      entityType: 'client',
+    },
+  ],
+  [
+    /^\/admin\/projects\/[^/]+\/clients\/[^/]+\/redirect-uris$/,
+    'POST',
+    {
+      actionType: 'project',
+      action: 'client_redirect_uri_added',
+      entityType: 'client',
+    },
+  ],
+  [
+    /^\/admin\/projects\/[^/]+\/clients\/[^/]+\/redirect-uris\/remove$/,
+    'POST',
+    {
+      actionType: 'project',
+      action: 'client_redirect_uri_removed',
+      entityType: 'client',
+    },
+  ],
 
   // Servers
   [
@@ -161,6 +207,9 @@ function resolveRouteAction(path: string, method: string): RouteAction | null {
 function extractEntityId(path: string): string | null {
   const webhookMatch = path.match(/^\/webhooks\/([^/]+)/);
   if (webhookMatch) return webhookMatch[1];
+
+  const clientMatch = path.match(/^\/admin\/projects\/[^/]+\/clients\/([^/]+)/);
+  if (clientMatch) return clientMatch[1];
 
   const adminMatch = path.match(
     /\/admin\/(?:projects|servers|permissions|webhooks)\/([^/]+)/,
@@ -279,7 +328,9 @@ export class AuditLoggingMiddleware implements NestMiddleware {
         actionType: routeAction.actionType,
         action: routeAction.action,
         entityType: routeAction.entityType,
-        entityId: extractEntityId(path),
+        entityId:
+          (req as Request & { auditEntityId?: string }).auditEntityId ??
+          extractEntityId(path),
         details: {
           method,
           path,

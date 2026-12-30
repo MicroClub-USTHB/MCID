@@ -105,6 +105,42 @@ export interface ApiKeyInfoDto {
   isActive: boolean;
 }
 
+export type ClientKind = 'web' | 'spa' | 'native' | 'service';
+export type ClientAuthMethod = 'client_secret_basic' | 'none';
+
+export interface ClientDto {
+  clientId: string;
+  projectId: string;
+  name: string;
+  kind: ClientKind;
+  authMethod: ClientAuthMethod;
+  secretPrefix: string | null;
+  secretCreatedAt: string | null;
+  secretLastUsedAt: string | null;
+  postLogoutRedirectUris: string[];
+  backchannelLogoutUri: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  redirectUris: string[];
+}
+
+export interface CreateClientPayload {
+  name: string;
+  kind: ClientKind;
+}
+
+export interface UpdateClientPayload {
+  name?: string;
+  kind?: ClientKind;
+  postLogoutRedirectUris?: string[];
+  backchannelLogoutUri?: string | null;
+}
+
+export interface CreateClientResponse extends ClientDto {
+  clientSecret?: string;
+}
+
 export const ACCESS_AUDIT_ACTIONS = ['GRANT', 'UPDATE', 'REVOKE'] as const;
 export type AccessAuditAction = (typeof ACCESS_AUDIT_ACTIONS)[number];
 

@@ -721,6 +721,192 @@
         ],
         "type": "object"
       },
+      "ClientCreatedResponseDto": {
+        "additionalProperties": false,
+        "properties": {
+          "authMethod": {
+            "enum": [
+              "client_secret_basic",
+              "none"
+            ],
+            "type": "string"
+          },
+          "backchannelLogoutUri": {
+            "nullable": true,
+            "type": "string"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "clientSecret": {
+            "description": "Shown once for confidential clients.",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "web",
+              "spa",
+              "native",
+              "service"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "postLogoutRedirectUris": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "redirectUris": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "secretCreatedAt": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "secretLastUsedAt": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "secretPrefix": {
+            "nullable": true,
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "clientId",
+          "projectId",
+          "name",
+          "kind",
+          "authMethod",
+          "postLogoutRedirectUris",
+          "isActive",
+          "createdAt",
+          "updatedAt",
+          "redirectUris"
+        ],
+        "type": "object"
+      },
+      "ClientRedirectUriDto": {
+        "additionalProperties": false,
+        "properties": {
+          "uri": {
+            "example": "https://events.example.com/callback",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "uri"
+        ],
+        "type": "object"
+      },
+      "ClientResponseDto": {
+        "additionalProperties": false,
+        "properties": {
+          "authMethod": {
+            "enum": [
+              "client_secret_basic",
+              "none"
+            ],
+            "type": "string"
+          },
+          "backchannelLogoutUri": {
+            "nullable": true,
+            "type": "string"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "web",
+              "spa",
+              "native",
+              "service"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "postLogoutRedirectUris": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "redirectUris": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "secretCreatedAt": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "secretLastUsedAt": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "secretPrefix": {
+            "nullable": true,
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "clientId",
+          "projectId",
+          "name",
+          "kind",
+          "authMethod",
+          "postLogoutRedirectUris",
+          "isActive",
+          "createdAt",
+          "updatedAt",
+          "redirectUris"
+        ],
+        "type": "object"
+      },
       "CreateCategoryDto": {
         "additionalProperties": false,
         "properties": {
@@ -803,6 +989,41 @@
           "name",
           "type",
           "parentId"
+        ],
+        "type": "object"
+      },
+      "CreateClientDto": {
+        "additionalProperties": false,
+        "properties": {
+          "backchannelLogoutUri": {
+            "nullable": true,
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "web",
+              "spa",
+              "native",
+              "service"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "example": "Events web",
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "postLogoutRedirectUris": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "kind"
         ],
         "type": "object"
       },
@@ -3697,6 +3918,37 @@
             "maximum": 86400000,
             "minimum": 1000,
             "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateClientDto": {
+        "additionalProperties": false,
+        "properties": {
+          "backchannelLogoutUri": {
+            "nullable": true,
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "web",
+              "spa",
+              "native",
+              "service"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "example": "Events web",
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "postLogoutRedirectUris": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "type": "object"
@@ -6852,6 +7104,377 @@
           }
         ],
         "summary": "Restore a revoked API key",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/admin/projects/{projectId}/clients": {
+      "get": {
+        "operationId": "ProjectsController_listClients",
+        "parameters": [
+          {
+            "description": "Project UUID",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ClientResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Project clients retrieved."
+          },
+          "404": {
+            "description": "Project not found."
+          }
+        },
+        "security": [
+          {
+            "session-token": []
+          }
+        ],
+        "summary": "List clients belonging to a project",
+        "tags": [
+          "Projects"
+        ]
+      },
+      "post": {
+        "operationId": "ProjectsController_createClient",
+        "parameters": [
+          {
+            "description": "Project UUID",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateClientDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientCreatedResponseDto"
+                }
+              }
+            },
+            "description": "Client created. A confidential client secret is returned once."
+          },
+          "400": {
+            "description": "Invalid client configuration."
+          },
+          "404": {
+            "description": "Project not found."
+          }
+        },
+        "security": [
+          {
+            "session-token": []
+          }
+        ],
+        "summary": "Create a client for a project",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/admin/projects/{projectId}/clients/{clientId}": {
+      "patch": {
+        "operationId": "ProjectsController_updateClient",
+        "parameters": [
+          {
+            "description": "Project UUID",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Public client identifier",
+            "in": "path",
+            "name": "clientId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateClientDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientCreatedResponseDto"
+                }
+              }
+            },
+            "description": "Client updated."
+          },
+          "400": {
+            "description": "Invalid client configuration."
+          },
+          "404": {
+            "description": "Client or project not found."
+          }
+        },
+        "security": [
+          {
+            "session-token": []
+          }
+        ],
+        "summary": "Update a project client",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/admin/projects/{projectId}/clients/{clientId}/deactivate": {
+      "post": {
+        "operationId": "ProjectsController_deactivateClient",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "clientId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientResponseDto"
+                }
+              }
+            },
+            "description": "Client deactivated."
+          },
+          "404": {
+            "description": "Client not found for project."
+          }
+        },
+        "security": [
+          {
+            "session-token": []
+          }
+        ],
+        "summary": "Deactivate a project client",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/admin/projects/{projectId}/clients/{clientId}/redirect-uris": {
+      "post": {
+        "operationId": "ProjectsController_addClientRedirectUri",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "clientId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientRedirectUriDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientResponseDto"
+                }
+              }
+            },
+            "description": "Redirect URI added."
+          },
+          "400": {
+            "description": "Invalid redirect URI for client kind."
+          },
+          "404": {
+            "description": "Client not found for project."
+          }
+        },
+        "security": [
+          {
+            "session-token": []
+          }
+        ],
+        "summary": "Add a redirect URI to a project client",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/admin/projects/{projectId}/clients/{clientId}/redirect-uris/remove": {
+      "post": {
+        "operationId": "ProjectsController_removeClientRedirectUri",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "clientId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientRedirectUriDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientResponseDto"
+                }
+              }
+            },
+            "description": "Redirect URI removed."
+          },
+          "404": {
+            "description": "Client not found for project."
+          }
+        },
+        "security": [
+          {
+            "session-token": []
+          }
+        ],
+        "summary": "Remove a redirect URI from a project client",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/admin/projects/{projectId}/clients/{clientId}/rotate-secret": {
+      "post": {
+        "description": "The full secret is returned once and cannot be retrieved again.",
+        "operationId": "ProjectsController_rotateClientSecret",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "clientId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientCreatedResponseDto"
+                }
+              }
+            },
+            "description": "Client secret rotated. Secret returned once."
+          },
+          "400": {
+            "description": "Client does not use client_secret_basic."
+          },
+          "404": {
+            "description": "Client not found for project."
+          }
+        },
+        "security": [
+          {
+            "session-token": []
+          }
+        ],
+        "summary": "Rotate a confidential client secret",
         "tags": [
           "Projects"
         ]

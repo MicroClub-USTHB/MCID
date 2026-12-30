@@ -334,6 +334,172 @@ Generates a new API key. The old key is immediately invalidated. Returns full ke
 
 <SwaggerLink tag="Projects" operationId="ProjectsController_restoreKey" />
 
+## List clients belonging to a project
+
+<Endpoint method="GET" path="/api/admin/projects/{projectId}/clients" />
+
+**Authentication:** Admin session token (`Authorization: Bearer <token>`)
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | `string` | yes | Project UUID |
+
+**Responses**
+
+| Status | Description | Body |
+| --- | --- | --- |
+| `200` | Project clients retrieved. | `array of ClientResponseDto` |
+| `404` | Project not found. |  |
+
+<SwaggerLink tag="Projects" operationId="ProjectsController_listClients" />
+
+## Create a client for a project
+
+<Endpoint method="POST" path="/api/admin/projects/{projectId}/clients" />
+
+**Authentication:** Admin session token (`Authorization: Bearer <token>`)
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | `string` | yes | Project UUID |
+
+**Request body** (JSON, required): [CreateClientDto schema](#createclientdto-schema).
+
+**Responses**
+
+| Status | Description | Body |
+| --- | --- | --- |
+| `201` | Client created. A confidential client secret is returned once. | `ClientCreatedResponseDto` |
+| `400` | Invalid client configuration. |  |
+| `404` | Project not found. |  |
+
+<SwaggerLink tag="Projects" operationId="ProjectsController_createClient" />
+
+## Update a project client
+
+<Endpoint method="PATCH" path="/api/admin/projects/{projectId}/clients/{clientId}" />
+
+**Authentication:** Admin session token (`Authorization: Bearer <token>`)
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | `string` | yes | Project UUID |
+| `clientId` | path | `string` | yes | Public client identifier |
+
+**Request body** (JSON, required): [UpdateClientDto schema](#updateclientdto-schema).
+
+**Responses**
+
+| Status | Description | Body |
+| --- | --- | --- |
+| `200` | Client updated. | `ClientCreatedResponseDto` |
+| `400` | Invalid client configuration. |  |
+| `404` | Client or project not found. |  |
+
+<SwaggerLink tag="Projects" operationId="ProjectsController_updateClient" />
+
+## Deactivate a project client
+
+<Endpoint method="POST" path="/api/admin/projects/{projectId}/clients/{clientId}/deactivate" />
+
+**Authentication:** Admin session token (`Authorization: Bearer <token>`)
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | `string` | yes |  |
+| `clientId` | path | `string` | yes |  |
+
+**Responses**
+
+| Status | Description | Body |
+| --- | --- | --- |
+| `200` | Client deactivated. | `ClientResponseDto` |
+| `404` | Client not found for project. |  |
+
+<SwaggerLink tag="Projects" operationId="ProjectsController_deactivateClient" />
+
+## Add a redirect URI to a project client
+
+<Endpoint method="POST" path="/api/admin/projects/{projectId}/clients/{clientId}/redirect-uris" />
+
+**Authentication:** Admin session token (`Authorization: Bearer <token>`)
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | `string` | yes |  |
+| `clientId` | path | `string` | yes |  |
+
+**Request body** (JSON, required): [ClientRedirectUriDto schema](#clientredirecturidto-schema).
+
+**Responses**
+
+| Status | Description | Body |
+| --- | --- | --- |
+| `200` | Redirect URI added. | `ClientResponseDto` |
+| `400` | Invalid redirect URI for client kind. |  |
+| `404` | Client not found for project. |  |
+
+<SwaggerLink tag="Projects" operationId="ProjectsController_addClientRedirectUri" />
+
+## Remove a redirect URI from a project client
+
+<Endpoint method="POST" path="/api/admin/projects/{projectId}/clients/{clientId}/redirect-uris/remove" />
+
+**Authentication:** Admin session token (`Authorization: Bearer <token>`)
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | `string` | yes |  |
+| `clientId` | path | `string` | yes |  |
+
+**Request body** (JSON, required): [ClientRedirectUriDto schema](#clientredirecturidto-schema).
+
+**Responses**
+
+| Status | Description | Body |
+| --- | --- | --- |
+| `200` | Redirect URI removed. | `ClientResponseDto` |
+| `404` | Client not found for project. |  |
+
+<SwaggerLink tag="Projects" operationId="ProjectsController_removeClientRedirectUri" />
+
+## Rotate a confidential client secret
+
+<Endpoint method="POST" path="/api/admin/projects/{projectId}/clients/{clientId}/rotate-secret" />
+
+The full secret is returned once and cannot be retrieved again.
+
+**Authentication:** Admin session token (`Authorization: Bearer <token>`)
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `projectId` | path | `string` | yes |  |
+| `clientId` | path | `string` | yes |  |
+
+**Responses**
+
+| Status | Description | Body |
+| --- | --- | --- |
+| `200` | Client secret rotated. Secret returned once. | `ClientCreatedResponseDto` |
+| `400` | Client does not use client_secret_basic. |  |
+| `404` | Client not found for project. |  |
+
+<SwaggerLink tag="Projects" operationId="ProjectsController_rotateClientSecret" />
+
 ## List servers accessible by a project
 
 <Endpoint method="GET" path="/api/admin/projects/{projectId}/servers" />
@@ -422,6 +588,60 @@ Creates or updates the access mapping between a project and a server. You can se
 | `READ` | `boolean` | no | Default: `true`. |
 | `SEND_MESSAGES` | `boolean` | no | Default: `false`. |
 
+### ClientCreatedResponseDto schema
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `authMethod` | `"client_secret_basic" or "none"` | yes |  |
+| `backchannelLogoutUri` | `string or null` | no |  |
+| `clientId` | `string` | yes |  |
+| `clientSecret` | `string` | no | Shown once for confidential clients. |
+| `createdAt` | `string (date-time)` | yes |  |
+| `isActive` | `boolean` | yes |  |
+| `kind` | `"web" or "spa" or "native" or "service"` | yes |  |
+| `name` | `string` | yes |  |
+| `postLogoutRedirectUris` | `array of string` | yes |  |
+| `projectId` | `string` | yes |  |
+| `redirectUris` | `array of string` | yes |  |
+| `secretCreatedAt` | `string (date-time) or null` | no |  |
+| `secretLastUsedAt` | `string (date-time) or null` | no |  |
+| `secretPrefix` | `string or null` | no |  |
+| `updatedAt` | `string (date-time)` | yes |  |
+
+### ClientRedirectUriDto schema
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `uri` | `string` | yes |  |
+
+### ClientResponseDto schema
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `authMethod` | `"client_secret_basic" or "none"` | yes |  |
+| `backchannelLogoutUri` | `string or null` | no |  |
+| `clientId` | `string` | yes |  |
+| `createdAt` | `string (date-time)` | yes |  |
+| `isActive` | `boolean` | yes |  |
+| `kind` | `"web" or "spa" or "native" or "service"` | yes |  |
+| `name` | `string` | yes |  |
+| `postLogoutRedirectUris` | `array of string` | yes |  |
+| `projectId` | `string` | yes |  |
+| `redirectUris` | `array of string` | yes |  |
+| `secretCreatedAt` | `string (date-time) or null` | no |  |
+| `secretLastUsedAt` | `string (date-time) or null` | no |  |
+| `secretPrefix` | `string or null` | no |  |
+| `updatedAt` | `string (date-time)` | yes |  |
+
+### CreateClientDto schema
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `backchannelLogoutUri` | `string or null` | no |  |
+| `kind` | `"web" or "spa" or "native" or "service"` | yes |  |
+| `name` | `string` | yes |  |
+| `postLogoutRedirectUris` | `array of string` | no |  |
+
 ### CreateProjectDto schema
 
 | Field | Type | Required | Description |
@@ -457,6 +677,15 @@ Creates or updates the access mapping between a project and a server. You can se
 | --- | --- | --- | --- |
 | `operations` | `AccessOperationsDto` | no |  |
 | `scopes` | `array of "read_members" or "check_permissions" or "read_inbound_submissions" or "manage_inbound_webhooks" or "manage_roles" or "manage_channels" or "manage_events"` | no | Scopes granted to this project for this server. If omitted, keeps the current scopes, or for a new grant every scope except the opt-in scopes (manage_roles, manage_channels, manage_events). |
+
+### UpdateClientDto schema
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `backchannelLogoutUri` | `string or null` | no |  |
+| `kind` | `"web" or "spa" or "native" or "service"` | no |  |
+| `name` | `string` | no |  |
+| `postLogoutRedirectUris` | `array of string` | no |  |
 
 ### UpdateProjectDto schema
 

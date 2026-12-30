@@ -7,5 +7,6 @@ export * from './ProjectForm';
 export * from './ProjectTable';
 export * from './RedirectUriManager';
 export * from './RedirectUriStep';
+export * from './ClientManager';
 export * from './ScopeSelector';
 export * from './ServerAccessMatrix';

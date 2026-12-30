@@ -24,6 +24,14 @@ const mockRepo = {
   delete: jest.fn(),
   regenerateApiKey: jest.fn(),
   updateRedirectUri: jest.fn(),
+  listClients: jest.fn(),
+  createClient: jest.fn(),
+  findClient: jest.fn(),
+  updateClient: jest.fn(),
+  deactivateClient: jest.fn(),
+  rotateClientSecret: jest.fn(),
+  addClientRedirectUri: jest.fn(),
+  removeClientRedirectUri: jest.fn(),
   // access methods
   findProjectById: jest.fn(),
   findServerById: jest.fn(),
@@ -103,6 +111,55 @@ describe('ProjectsService', () => {
   afterEach(() => jest.clearAllMocks());
 
   // ── create ────────────────────────────────────────────────────────────
+
+  describe('client administration', () => {
+    it('creates a confidential client with a one-time secret and stores only its hash', async () => {
+      mockRepo.findOne.mockResolvedValue(fakeProject());
+      mockRepo.createClient.mockImplementation((data) => data);
+      const result = await service.createClient('proj-1', {
+        name: 'Events web',
+        kind: 'web' as any,
+      });
+      expect(result.clientId).toMatch(/^mc_cl_/);
+      expect(result.authMethod).toBe('client_secret_basic');
+      expect(result.clientSecret).toMatch(/^mc_cs_[0-9a-f]{8}\.[0-9a-f]{64}$/);
+      expect((result as any).secretHash).toBeUndefined();
+      expect(mockRepo.createClient).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: 'proj-1',
+          kind: 'web',
+          authMethod: 'client_secret_basic',
+          secretHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+        }),
+      );
+    });
+
+    it('creates public clients without a secret', async () => {
+      mockRepo.findOne.mockResolvedValue(fakeProject());
+      mockRepo.createClient.mockImplementation((data) => data);
+      const result = await service.createClient('proj-1', {
+        name: 'Events SPA',
+        kind: 'spa' as any,
+      });
+      expect(result.authMethod).toBe('none');
+      expect(result.clientSecret).toBeUndefined();
+    });
+
+    it('validates redirect URIs against the client kind', async () => {
+      mockRepo.findClient.mockResolvedValue({
+        clientId: 'mc_cl_test',
+        kind: 'web',
+      });
+      await expect(
+        service.addClientRedirectUri(
+          'proj-1',
+          'mc_cl_test',
+          'http://localhost/cb',
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(mockRepo.addClientRedirectUri).not.toHaveBeenCalled();
+    });
+  });
 
   describe('create', () => {
     it('returns a full API key (prefix.secret) and the project row', async () => {

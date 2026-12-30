@@ -7,6 +7,7 @@ import { http, HttpResponse } from 'msw';
 
 import { server } from '../../setup';
 import { RoleDetailView } from '@/app/dashboard/servers/[id]/roles/[roleId]/role-detail-view';
+import { PERMISSION_CATALOG } from '@/features/roles/types';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -89,6 +90,7 @@ describe('Role detail — bulk permission editing', () => {
         ])
       ),
       http.get(`*/api/admin/stats/roles`, () => HttpResponse.json(roleStats)),
+      http.get('*/api/permissions/catalog', () => HttpResponse.json(PERMISSION_CATALOG)),
       http.get(
         `*/api/permissions/admin/servers/${SERVER_ID}/roles/:roleId/permissions`,
         ({ params }) => {

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, ilike, sql, SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, sql, SQL } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { DRIZZLE } from '../../database/database.module';
 import { DrizzleDB } from '../../database/database.constants';
@@ -13,6 +13,10 @@ import {
 } from '../../database/entities';
 import type { ProjectServerOperations } from '../../database/entities/project-server.entity';
 import { verifyApiKey } from '../../common/utils/api-key.util';
+import {
+  clients,
+  clientRedirectUris,
+} from '../../database/entities/client.entity';
 
 // ─── Project-Server Access Types ──────────────────────────────────────────
 
@@ -100,6 +104,19 @@ export interface ProjectServerAccessState {
   serverIsActive: boolean;
   operations: ProjectServerOperations | null;
   scopes: string[] | null;
+}
+
+export interface NewClientRecord {
+  clientId: string;
+  projectId: string;
+  name: string;
+  kind: 'web' | 'spa' | 'native' | 'service';
+  authMethod: 'client_secret_basic' | 'none';
+  secretHash: string | null;
+  secretPrefix: string | null;
+  secretCreatedAt: Date | null;
+  postLogoutRedirectUris: string[];
+  backchannelLogoutUri: string | null;
 }
 
 @Injectable()
@@ -361,6 +378,133 @@ export class ProjectsRepository {
       .where(eq(schema.projects.id, projectId))
       .returning();
     return rows[0] || null;
+  }
+
+  async listClients(projectId: string) {
+    const rows = await this.db
+      .select()
+      .from(clients)
+      .where(eq(clients.projectId, projectId))
+      .orderBy(asc(clients.createdAt));
+    const uris = await this.db
+      .select({
+        clientId: clientRedirectUris.clientId,
+        uri: clientRedirectUris.uri,
+      })
+      .from(clientRedirectUris)
+      .innerJoin(clients, eq(clientRedirectUris.clientId, clients.clientId))
+      .where(eq(clients.projectId, projectId))
+      .orderBy(asc(clientRedirectUris.uri));
+    const byClient = new Map<string, string[]>();
+    for (const row of uris) {
+      const list = byClient.get(row.clientId) ?? [];
+      list.push(row.uri);
+      byClient.set(row.clientId, list);
+    }
+    return rows.map((row) => ({
+      ...row,
+      redirectUris: byClient.get(row.clientId) ?? [],
+      secretHash: undefined,
+    }));
+  }
+
+  async findClient(projectId: string, clientId: string) {
+    const [row] = await this.db
+      .select()
+      .from(clients)
+      .where(
+        and(eq(clients.projectId, projectId), eq(clients.clientId, clientId)),
+      )
+      .limit(1);
+    return row ?? null;
+  }
+
+  async createClient(data: NewClientRecord) {
+    const [row] = await this.db.insert(clients).values(data).returning();
+    return row;
+  }
+
+  async updateClient(
+    projectId: string,
+    clientId: string,
+    data: Partial<
+      Pick<
+        NewClientRecord,
+        | 'name'
+        | 'kind'
+        | 'authMethod'
+        | 'secretHash'
+        | 'secretPrefix'
+        | 'secretCreatedAt'
+        | 'postLogoutRedirectUris'
+        | 'backchannelLogoutUri'
+      >
+    >,
+  ) {
+    const [row] = await this.db
+      .update(clients)
+      .set({ ...data, updatedAt: new Date() })
+      .where(
+        and(eq(clients.projectId, projectId), eq(clients.clientId, clientId)),
+      )
+      .returning();
+    return row ?? null;
+  }
+
+  async deactivateClient(projectId: string, clientId: string) {
+    const [row] = await this.db
+      .update(clients)
+      .set({ isActive: false, updatedAt: new Date() })
+      .where(
+        and(eq(clients.projectId, projectId), eq(clients.clientId, clientId)),
+      )
+      .returning();
+    return row ?? null;
+  }
+
+  async rotateClientSecret(
+    projectId: string,
+    clientId: string,
+    secretHash: string,
+    secretPrefix: string,
+    secretCreatedAt: Date,
+  ) {
+    const [row] = await this.db
+      .update(clients)
+      .set({
+        secretHash,
+        secretPrefix,
+        secretCreatedAt,
+        secretLastUsedAt: null,
+        updatedAt: secretCreatedAt,
+      })
+      .where(
+        and(eq(clients.projectId, projectId), eq(clients.clientId, clientId)),
+      )
+      .returning();
+    return row ?? null;
+  }
+
+  async addClientRedirectUri(clientId: string, uri: string) {
+    const [row] = await this.db
+      .insert(clientRedirectUris)
+      .values({ clientId, uri })
+      .onConflictDoNothing()
+      .returning();
+    return row ?? null;
+  }
+
+  async removeClientRedirectUri(clientId: string, uri: string) {
+    const [row] = await this.db
+      .delete(clientRedirectUris)
+      .where(
+        and(
+          eq(clientRedirectUris.clientId, clientId),
+          eq(clientRedirectUris.uri, uri),
+        ),
+      )
+      .returning();
+    return row ?? null;
   }
 
   /** Regenerate a project's API key, returning the updated project or null */

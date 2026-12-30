@@ -127,6 +127,13 @@
       "when": 1797150072995,
       "tag": "0017_signing_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797790412923,
+      "tag": "0018_clients_and_redirect_uris",
+      "breakpoints": true
     }
   ]
 }
