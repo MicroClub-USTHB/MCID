@@ -76,6 +76,33 @@ async function replaceInPlace(path: string, bytes: Buffer): Promise<void> {
   }
 }
 
+function appearedWhileSaving(path: string): CliError {
+  return new CliError(
+    `"${path}" appeared while saving; refusing to overwrite it`,
+    ExitCode.Rejected,
+  );
+}
+
+/** Creates a private file that must not exist yet, and removes it if the write fails. */
+async function createExclusively(path: string, bytes: Buffer): Promise<void> {
+  let handle;
+  try {
+    handle = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw appearedWhileSaving(path);
+    throw error;
+  }
+  try {
+    if (process.platform !== 'win32') await handle.chmod(0o600);
+    await writeAll(handle, bytes, path);
+  } catch (error) {
+    await rm(path, { force: true }).catch(() => undefined);
+    throw error;
+  } finally {
+    await handle.close();
+  }
+}
+
 /**
  * Writes `content` to a private (0600) temp file in the destination's own
  * directory, syncs it, then installs it: `rename` over an existing file (or
@@ -132,13 +159,11 @@ export async function writeFileAtomically(
         // that appeared while the temp file was being written.
         await link(tmp, path);
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-          throw new CliError(
-            `"${path}" appeared while saving; refusing to overwrite it`,
-            ExitCode.Rejected,
-          );
-        }
-        throw error;
+        const code = (error as NodeJS.ErrnoException).code ?? '';
+        if (code === 'EEXIST') throw appearedWhileSaving(path);
+        // FAT drives and some network shares have no hard links.
+        if (!['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS'].includes(code)) throw error;
+        await createExclusively(path, bytes);
       }
     }
   } finally {
