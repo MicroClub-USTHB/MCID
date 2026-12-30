@@ -185,6 +185,9 @@ describe('configuration validation', () => {
     ['another 127 address', 'https://127.1.2.3:8443', NOT_LOOPBACK],
     ['the IPv6 loopback', 'https://[::1]:3000', NOT_LOOPBACK],
     ['0.0.0.0', 'https://0.0.0.0', NOT_LOOPBACK],
+    ['the IPv6 unspecified address', 'https://[::]', NOT_LOOPBACK],
+    ['IPv4-mapped 127.0.0.1', 'https://[::ffff:127.0.0.1]', NOT_LOOPBACK],
+    ['IPv4-mapped 0.0.0.0', 'https://[::ffff:0.0.0.0]', NOT_LOOPBACK],
   ])('rejects %s as BASE_URL in production', (_, baseUrl, message) => {
     const { error } = configValidationSchema.validate({
       ...requiredConfig,

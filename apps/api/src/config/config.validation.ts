@@ -66,11 +66,16 @@ const productionBaseUrlSchema = baseUrlSchema
     // URL.hostname keeps a trailing dot (`localhost.`), which RFC 6761
     // section 6.3 also treats as loopback.
     const host = url.hostname.toLowerCase().replace(/\.+$/, '');
+    // `[::]` reaches this machine like 0.0.0.0 does, and URL.hostname writes
+    // an IPv4-mapped address in hex: `[::ffff:127.0.0.1]` is `[::ffff:7f00:1]`.
     if (
       host === 'localhost' ||
       host.endsWith('.localhost') ||
       host === '0.0.0.0' ||
+      host === '[::]' ||
       host === '[::1]' ||
+      host === '[::ffff:0:0]' ||
+      /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(host) ||
       /^127\.\d+\.\d+\.\d+$/.test(host)
     ) {
       return helpers.error('baseUrl.loopback');
