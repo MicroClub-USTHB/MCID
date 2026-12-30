@@ -98,10 +98,11 @@ export class ProjectsService {
       }
       preparedWebhook = await this.inboundWebhooksService.prepare(
         { ...dto.inboundWebhook, slug },
-        actor,
-        true,
-        undefined,
-        true,
+        { kind: 'admin', actorId: actor },
+        {
+          kind: 'new',
+          serverIds: serverAccessConfig.map((access) => access.serverId),
+        },
       );
     }
 

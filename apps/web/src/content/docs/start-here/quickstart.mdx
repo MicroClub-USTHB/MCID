@@ -91,17 +91,17 @@ The exact fields and every filter are in the [Members reference](/docs/api-refer
 
 ## When it fails
 
-Every error is JSON with a `statusCode`, an `error` and a `message`. The two you meet first are a missing or wrong key, which is a 401, and a project that is not allowed to do this, which is a 403.
+Every error is JSON with a `statusCode`, an `error` and a `message`, and some add a stable `code`. The two you meet first are a missing or wrong key, which is a 401, and a project that is not allowed to do this, which is a 403.
 
 ```bash
 curl -s -i "$MCID_URL/servers/$MCID_SERVER_ID/members"
 ```
 
 ```json
-{ "message": "API key is required", "error": "Unauthorized", "statusCode": 401 }
+{ "statusCode": 401, "error": "Unauthorized", "code": "API_KEY_REQUIRED", "message": "API key is required" }
 ```
 
-A key that does not match any active project gives `Invalid API key`, also a 401. A valid key that has no access to the server gives a 403:
+A key that does not match any active project gives the code `API_KEY_INVALID`, also a 401. A valid key that has no access to the server gives a 403:
 
 ```json
 {

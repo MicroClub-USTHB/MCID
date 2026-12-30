@@ -7,7 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `keys list` shows the token signing keys and their stage, and `keys withdraw <kid>` withdraws one (root only).
+- Every list command takes `--limit`, `--page`, `--all`, `-q`, `-o table|json|csv` and `--json`, including `profile list`, `audit list` and `webhook submissions`. `config show` accepts `--json`.
+- `pnpm --filter mcid-cli test:bin` tests the built bundle: both bin aliases, `--help`, the getting-started screen and the usage exit code.
+
 ### Changed
+
+- `project create --json` now requires `--reveal` (exiting `64` before creating the project otherwise), and replacing an export file or `.env` file that is not `0600` on POSIX needs `--force` (also on `dev env`), which sets it to `0600`; symlinks to regular files are followed. Replacements are written atomically so a failed write keeps the previous file, a file that cannot be replaced (a bind mount, or a read-only folder) is updated in place, export destinations like `/dev/stdout` write directly for piping, and `dev env --file` and `webhook submissions export` use the same safe writes. `dev env --file` changes only the `MCID_*` lines of an existing file and keeps its redirect URI. `project create --env-out` also recognises an `export MCID_API_KEY=` line. `project create` grant failures name the server and HTTP status, and unreachable-MCID errors show the base URL.
+- A conflicting output pair (`--json` with `-o csv`, or `-q` with JSON or CSV) or an unknown `-o` value exits with code `64` before any request.
+- `webhook submissions --page` and `--all` page on the API (`--limit` is at most 200), so later pages are no longer empty.
 
 - `access explain` names who set an override and when (`override set by @alice 2d ago`). It needs an API that returns `setBy` and `setAt` on override sources; an older API still shows `override`.
 - `access roles` prints a role by resource grid, with a column for each resource that some role grants. `--json` is unchanged.

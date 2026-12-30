@@ -55,14 +55,20 @@ describe('validateApiKeyAndGetProject', () => {
       ).rejects.toThrow(UnauthorizedException);
     });
 
-    it('throws with message "Invalid API key"', async () => {
+    it('throws with message "Invalid API key" and code API_KEY_INVALID', async () => {
       const repo = makeRepo(null);
-      await expect(
-        validateApiKeyAndGetProject(
-          repo as unknown as ProjectsRepository,
-          'pk.bad-key',
-        ),
-      ).rejects.toThrow('Invalid API key');
+      const error = await validateApiKeyAndGetProject(
+        repo as unknown as ProjectsRepository,
+        'pk.bad-key',
+      ).catch((err: unknown) => err);
+      expect(error).toBeInstanceOf(UnauthorizedException);
+      expect((error as UnauthorizedException).message).toBe('Invalid API key');
+      expect((error as UnauthorizedException).getResponse()).toEqual({
+        statusCode: 401,
+        error: 'Unauthorized',
+        code: 'API_KEY_INVALID',
+        message: 'Invalid API key',
+      });
     });
   });
 });

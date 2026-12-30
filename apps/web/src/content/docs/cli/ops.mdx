@@ -1,6 +1,6 @@
 ---
 title: 'mcid-cli ops'
-description: 'Check system health, read audit logs and statistics, export reports, edit settings and manage Discord webhooks from the terminal.'
+description: 'Check system health, read audit logs and statistics, export reports, edit settings, manage Discord webhooks and withdraw signing keys from the terminal.'
 ---
 
 The ops commands answer the questions leads ask without opening the panel, and give
@@ -30,15 +30,55 @@ mcid-cli audit export --action access --since 7d --file access-audit.csv
 Dates accept an ISO timestamp, or a relative value such as `30m`, `24h` or `7d`.
 `audit export` takes the same `--actor`, `--action`, `--since` and `--until` filters as
 `audit list`. The `--action` value is the audit category: `auth`, `project`, `server`,
-`role`, `webhook`, `member`, `sync`, `permission` or `access`.
+`role`, `webhook`, `member`, `sync`, `permission` or `access`. Report exports refuse to replace
+files without `--force`. With `--force`, a file
+that is not mode `0600` on POSIX is also set to `0600`, and the command says so. Only the
+file's owner can do that, so another user's file is refused. Symlinks to regular files are followed and symlinks to missing files are
+refused. A device or a pipe, such as `/dev/stdout`, is written to directly. A file that
+cannot be replaced, such as a single bind mount or one in a folder you cannot write, is
+rewritten in place, so a process killed mid-write can leave it partial. The mode check
+is best-effort, concurrent writers are not locked out and Windows ACLs are not checked.
 
 ## Statistics
 
+View community, role and server statistics:
+
 ```bash
+mcid-cli stats members
 mcid-cli stats members --server "Micro Club"
 mcid-cli stats growth --period 90d
-mcid-cli stats export --type growth --file growth.csv
+mcid-cli stats growth --server "Micro Club" --period 1y
+mcid-cli stats roles --server "Micro Club"
+mcid-cli stats servers
+mcid-cli stats overlap
 ```
+
+- `members` shows member statistics, optionally scoped to a server.
+- `growth` displays membership growth over time. Supported periods are `7d`, `30d` (default), `90d` and `1y`.
+- `roles` shows role distribution and member counts for a specific server. When a main or sole server is configured, `--server` can be omitted and the CLI resolves that server automatically.
+- `servers` compares servers by member count, role count and synchronization status.
+- `overlap` returns cross-server member overlap statistics as JSON.
+
+Use `--json` with `members`, `growth`, `roles` or `servers` for machine-readable output.
+
+### Export statistics
+
+```bash
+mcid-cli stats export
+mcid-cli stats export --type growth --file growth.csv
+mcid-cli stats export --type growth --output json --file growth.json
+mcid-cli stats export --type roles --server "Micro Club" --file roles.csv
+mcid-cli stats export --type servers --file servers.csv
+mcid-cli stats export --type cross-server --file overlap.csv
+```
+
+Supported report types are `members`, `growth`, `roles`, `servers` and `cross-server`. The default report type is `members`.
+
+Use `-o` or `--output <format>` to choose `csv` or `json`; the default format is `csv`. The `--file` option sets the destination path only; its extension does not determine the output format.
+
+The `--server` option scopes `members` and `growth` exports and is required for `roles` exports. It is ignored for `servers` and `cross-server` exports.
+
+By default, the CLI generates a filename in the format `stats-<type>-<YYYY-MM-DD>.<format>`. Use `--file` to choose a different destination and `--force` to overwrite an existing file. Exports are written owner-only and atomically; pass `--file /dev/stdout --force` to pipe the output.
 
 ## Settings
 
@@ -59,4 +99,20 @@ mcid-cli discord-webhook get 1a2b3c
 mcid-cli discord-webhook delete 1a2b3c
 ```
 
-Source: `apps/cli/src/commands/ops.ts`.
+## Signing keys
+
+```bash
+mcid-cli keys list
+mcid-cli keys withdraw <kid>
+```
+
+Both commands are for root admins. `keys list` shows each
+[token signing key](/docs/build/operations#token-signing-keys) with its stage (`pending`,
+`signing`, `retiring` or `unpublished`), the date it signs from and the date it is unpublished.
+
+`keys withdraw` is for a private key that may have leaked. It asks you to type the key ID,
+or takes `--yes`, then removes the key from the published set at once and prints the key
+that signs from then on. A key ID can start with `-`: put it after `--`, as in
+`mcid-cli keys withdraw --yes -- <kid>`.
+
+Source: `apps/cli/src/commands/ops.ts`, `apps/cli/src/commands/keys.ts`.

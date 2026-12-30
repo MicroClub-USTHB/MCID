@@ -50,8 +50,10 @@ mcid-cli webhook docs contact-form --profile prod
 
 `submissions export` is a real nested command, so `webhook submissions export X`
 exports webhook X instead of looking for a webhook named "export". Exports are written
-with owner-only file permissions and refuse to overwrite an existing `--file` without
-`--force`.
+atomically with owner-only file permissions and refuse to overwrite an existing
+regular `--file` without `--force`; `--file /dev/stdout --force` writes directly to
+stdout for piping, with the success message suppressed. A symlink to a regular file is
+followed; a symlink to a missing file is refused.
 
 ## Test your webhook from the terminal
 

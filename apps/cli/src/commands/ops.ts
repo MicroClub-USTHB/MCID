@@ -1,6 +1,4 @@
 import { Command } from 'commander';
-import { configPath, loadConfig, resolveProfileName } from '../config.js';
-import { defaultKeyProvider } from '../crypto-store.js';
 import { CliError, ExitCode, exitWithError } from '../errors.js';
 import {
   normalizeAuditLogs,
@@ -9,12 +7,14 @@ import {
   normalizeRoleStats,
   normalizeServerStats,
   normalizeUsage,
+  unwrapArray,
 } from '../lib/api-normalize.js';
-import { ApiClient } from '../lib/client.js';
+import { ApiClient, getClient } from '../lib/client.js';
 import { confirmAction, confirmDestructive } from '../lib/confirm.js';
 import {
   formatAge,
   formatDate,
+  listOutputFormat,
   printJson,
   printKeyValue,
   printQuiet,
@@ -22,12 +22,17 @@ import {
   printTable,
   toCsv,
   writeExportFile,
+  isFileDescriptorPath,
 } from '../lib/output.js';
-import { type ListPaging, pageRows } from '../lib/help.js';
+import {
+  addFullListOptions,
+  type ListOutputFlags,
+  type ListPaging,
+  pageRows,
+} from '../lib/help.js';
 import { resolveMember, resolveProject, resolveServer } from '../lib/resolver.js';
 import { parseSince } from '../lib/time.js';
 import { colors, formatSparkline } from '../lib/tui.js';
-import { resolveSession } from '../session.js';
 
 interface HealthResponse {
   api: { status: string; uptime: number; responseTime: number };
@@ -258,10 +263,9 @@ export function registerOpsCommand(program: Command): void {
   // ── audit ──────────────────────────────────────────────────────────
   const auditCmd = program.command('audit').description('Inspect audit logs of admin activities');
 
-  auditCmd
-    .command('list')
-    .alias('ls')
-    .description('List recent audit log entries')
+  addFullListOptions(
+    auditCmd.command('list').alias('ls').description('List recent audit log entries'),
+  )
     .option('--actor <member>', 'Filter by admin actor')
     .option('--action <category>', `Filter by action category (${AUDIT_CATEGORIES.join(', ')})`)
     .option('--resource <resource>', 'Filter by resource/entity type')
@@ -269,19 +273,22 @@ export function registerOpsCommand(program: Command): void {
     .option('--until <date>', 'End date')
     .option('--follow', 'Poll for new entries continuously')
     .option('--profile <name>', 'Profile to use')
-    .option('--json', 'Output as JSON')
     .action(
-      async (options: {
-        actor?: string;
-        action?: string;
-        resource?: string;
-        since?: string;
-        until?: string;
-        follow?: boolean;
-        profile?: string;
-        json?: boolean;
-      }) => {
+      async (
+        options: {
+          actor?: string;
+          action?: string;
+          resource?: string;
+          since?: string;
+          until?: string;
+          follow?: boolean;
+          profile?: string;
+          json?: boolean;
+        } & ListPaging &
+          ListOutputFlags,
+      ) => {
         try {
+          const format = listOutputFormat(options);
           const client = await getClient(options.profile);
 
           const filters = await auditFilters(client, options);
@@ -292,19 +299,36 @@ export function registerOpsCommand(program: Command): void {
           };
 
           const fetchRaw = async () => client.get(`/admin/audit/logs?${buildParams().toString()}`);
-          const fetchLogs = async () => {
-            const rows = normalizeAuditLogs(await fetchRaw());
-            return options.resource
-              ? rows.filter(
-                  (row) => row.entityType.toLowerCase() === options.resource!.toLowerCase(),
-                )
-              : rows;
-          };
+          const matchesResource = (entityType: unknown) =>
+            !options.resource ||
+            String(entityType ?? '').toLowerCase() === options.resource.toLowerCase();
+          const filterRaw = (raw: unknown) =>
+            unwrapArray<Record<string, unknown>>(raw, ['logs']).filter((row) =>
+              matchesResource(row['entityType']),
+            );
+          const fetchLogs = async () => normalizeAuditLogs(filterRaw(await fetchRaw()));
 
-          const logs = await fetchLogs();
+          const rawLogs = filterRaw(await fetchRaw());
 
-          if (options.json && !options.follow) {
-            printJson(await fetchRaw());
+          if (format === 'json' && !options.follow) {
+            printJson(pageRows(rawLogs, options));
+            return;
+          }
+          const logs = pageRows(normalizeAuditLogs(rawLogs), options);
+          if (format === 'quiet' && !options.follow) {
+            printQuiet(logs.map((row) => String(row.id)));
+            return;
+          }
+          if (format === 'csv' && !options.follow) {
+            process.stdout.write(
+              toCsv(logs as unknown as Record<string, unknown>[], [
+                'id',
+                'timestamp',
+                'actor',
+                'action',
+                'entity',
+              ]),
+            );
             return;
           }
 
@@ -384,7 +408,9 @@ export function registerOpsCommand(program: Command): void {
           const defaultFilename = `audit-${new Date().toISOString().slice(0, 10)}.csv`;
           const path = options.file || defaultFilename;
           await writeExportFile(path, csvContent, options.force);
-          printSuccess(`Exported audit logs to ${path}`);
+          if (!(await isFileDescriptorPath(path))) {
+            printSuccess(`Exported audit logs to ${path}`);
+          }
         } catch (err) {
           exitWithError('audit export', err);
         }
@@ -615,7 +641,9 @@ export function registerOpsCommand(program: Command): void {
             `stats-${options.type || 'members'}-${new Date().toISOString().slice(0, 10)}.${format}`;
 
           await writeExportFile(target, content, options.force);
-          printSuccess(`Exported ${options.type || 'members'} stats to ${target}`);
+          if (!(await isFileDescriptorPath(target))) {
+            printSuccess(`Exported ${options.type || 'members'} stats to ${target}`);
+          }
         } catch (err) {
           exitWithError('stats export', err);
         }
@@ -777,6 +805,7 @@ export function registerOpsCommand(program: Command): void {
     .command('list')
     .alias('ls')
     .description('List Discord webhooks for a project')
+    .option('-o, --output <format>', 'Output format (table|json|csv)', 'table')
     .requiredOption('--project <project>', 'Project name or ID')
     .option('--profile <name>', 'Profile to use')
     .option('--json', 'Output as JSON')
@@ -791,9 +820,11 @@ export function registerOpsCommand(program: Command): void {
           profile?: string;
           json?: boolean;
           quiet?: boolean;
+          output?: string;
         } & ListPaging,
       ) => {
         try {
+          const format = listOutputFormat(options);
           const client = await getClient(options.profile);
           const resolved = await resolveProject(client, options.project);
           // The endpoint returns {webhooks, total, limit, offset}; page until done.
@@ -817,15 +848,19 @@ export function registerOpsCommand(program: Command): void {
 
           const webhooks = pageRows(allWebhooks, options);
 
-          if (options.quiet) {
+          if (format === 'quiet') {
             printQuiet(webhooks.map((w) => String(w['id'])));
             return;
           }
-          if (options.json) {
+          if (format === 'json') {
             printJson(webhooks);
             return;
           }
 
+          if (format === 'csv') {
+            process.stdout.write(toCsv(webhooks, ['id', 'name', 'channelId']));
+            return;
+          }
           printTable({
             columns: [
               { header: 'ID', key: 'id', format: (v) => colors.dim(String(v)) },
@@ -915,11 +950,4 @@ async function auditFilters(
   if (options.since) params.set('dateFrom', parseSince(options.since, '--since'));
   if (options.until) params.set('dateTo', parseSince(options.until, '--until'));
   return params;
-}
-
-async function getClient(profileFlag?: string): Promise<ApiClient> {
-  const config = await loadConfig(configPath());
-  const profileName = resolveProfileName(config, profileFlag);
-  const session = await resolveSession(config, profileName, defaultKeyProvider());
-  return new ApiClient(session);
 }

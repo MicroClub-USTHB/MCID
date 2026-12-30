@@ -144,6 +144,7 @@ describe('SessionLifecycleService', () => {
 
       expect(mockSessionRepository.findActiveByMemberId).toHaveBeenCalledWith(
         'm1',
+        undefined,
       );
       expect(result.sessions).toEqual([
         {
@@ -185,6 +186,17 @@ describe('SessionLifecycleService', () => {
         ipAddress: '9.9.9.9',
       });
     });
+
+    it('passes the caller project scope when listing for a project session', async () => {
+      mockSessionRepository.findActiveByMemberId.mockResolvedValue([]);
+
+      await service.listActiveSessions('m1', 'p1');
+
+      expect(mockSessionRepository.findActiveByMemberId).toHaveBeenCalledWith(
+        'm1',
+        'p1',
+      );
+    });
   });
 
   describe('revokeSession', () => {
@@ -192,9 +204,60 @@ describe('SessionLifecycleService', () => {
       mockSessionRepository.findById.mockResolvedValue({
         id: 's1',
         memberId: 'm1',
+        projectId: null,
       });
 
       await service.revokeSession('m1', 's1');
+
+      expect(mockSessionRepository.deleteById).toHaveBeenCalledWith('s1');
+    });
+
+    it('lets a project session revoke a session of the same project', async () => {
+      mockSessionRepository.findById.mockResolvedValue({
+        id: 's1',
+        memberId: 'm1',
+        projectId: 'p1',
+      });
+
+      await service.revokeSession('m1', 's1', 'p1');
+
+      expect(mockSessionRepository.deleteById).toHaveBeenCalledWith('s1');
+    });
+
+    it('throws NotFound when a project session targets another project session', async () => {
+      mockSessionRepository.findById.mockResolvedValue({
+        id: 's1',
+        memberId: 'm1',
+        projectId: 'p2',
+      });
+
+      await expect(service.revokeSession('m1', 's1', 'p1')).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(mockSessionRepository.deleteById).not.toHaveBeenCalled();
+    });
+
+    it('throws NotFound when a project session targets an admin session', async () => {
+      mockSessionRepository.findById.mockResolvedValue({
+        id: 's1',
+        memberId: 'm1',
+        projectId: null,
+      });
+
+      await expect(service.revokeSession('m1', 's1', 'p1')).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(mockSessionRepository.deleteById).not.toHaveBeenCalled();
+    });
+
+    it('lets an admin session revoke a project session', async () => {
+      mockSessionRepository.findById.mockResolvedValue({
+        id: 's1',
+        memberId: 'm1',
+        projectId: 'p1',
+      });
+
+      await service.revokeSession('m1', 's1', null);
 
       expect(mockSessionRepository.deleteById).toHaveBeenCalledWith('s1');
     });

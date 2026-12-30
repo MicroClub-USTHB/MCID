@@ -346,7 +346,7 @@ curl -s -X POST "$MCID_URL/permissions/check-batch" \
 
 ## Common errors
 
-Errors follow the shape in [Conventions](/docs/integrate/conventions). Rely on the status code and `error`; the `message` wording can change.
+Errors follow the shape in [Conventions](/docs/integrate/conventions). Rely on the status code, and on `code` or a specific `error` such as `invalid_redirect_uri` when there is one; the `message` wording can change.
 
 | Status | Example `message`                                      | Cause                                               | Fix                                                                     |
 | ------ | ------------------------------------------------------ | --------------------------------------------------- | ----------------------------------------------------------------------- |

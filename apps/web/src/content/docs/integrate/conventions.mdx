@@ -7,13 +7,13 @@ These rules hold across the whole MCID API. They cover how errors look, how requ
 
 ## Errors
 
-Every error is JSON, with the HTTP status in `statusCode`. Most have this shape:
+Every error is JSON, with the HTTP status in `statusCode`. Most have `statusCode`, `error` and `message`, and some add a `code`:
 
 ```json
-{ "message": "Invalid API key", "error": "Unauthorized", "statusCode": 401 }
+{ "statusCode": 401, "error": "Unauthorized", "code": "API_KEY_INVALID", "message": "Invalid API key" }
 ```
 
-`error` names the status and `message` says what to fix. Two variations exist.
+`error` names the status, `code` (when present) gives a stable machine-readable identifier, and `message` says what to fix. Two variations exist.
 
 **Validation errors** list every problem in `message`, as an array of strings. The API refuses a request body or query that has a field it does not know, so a typo is a 400, not something silently ignored:
 
@@ -91,7 +91,7 @@ Browsers may call the API from another origin when it allows that origin. The AP
 
 - methods `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`
 - headers `Content-Type`, `Authorization`, `Accept` and `X-API-Key`
-- credentials, so the `mcid_sso` cookie can travel
+- credentials, so the SSO cookie (`mcid_sso` in development, `__Host-mcid_sso` in production) can travel
 
 Which origins are allowed depends on the environment. In development every origin is accepted. Otherwise the API allows `localhost` and `127.0.0.1` on any port, plus the origins an operator lists in `CORS_ORIGINS`, separated by commas. Ask an admin to add the origin of your browser app, and remember the browser app never holds the project API key.
 

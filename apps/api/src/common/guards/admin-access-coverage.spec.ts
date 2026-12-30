@@ -115,6 +115,8 @@ const EXPECTED: Record<string, string> = {
   'PUT /admin/access/roles/:roleId': 'root',
   'GET /admin/access/overrides': 'root',
   'GET /admin/access/members/:memberId': 'root',
+  'GET /admin/signing-keys': 'root',
+  'POST /admin/signing-keys/:kid/withdraw': 'root',
   'PUT /admin/access/members/:memberId': 'root',
   'DELETE /admin/access/members/:memberId/:resource': 'root',
   'GET /admin/access/members/:memberId/effective': 'root',

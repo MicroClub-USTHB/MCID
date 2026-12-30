@@ -186,9 +186,11 @@ describe('InboundWebhooksService default reader roles', () => {
     });
   });
 
+  const admin = { kind: 'admin' as const, actorId: 'admin-1' };
+
   describe('creating a webhook', () => {
     it('gets the default readers when it names none', async () => {
-      await service.create(dto(), 'admin-1');
+      await service.create(dto(), admin);
 
       expect(createdRoleIds()).toEqual([EXECUTIVE]);
     });
@@ -196,20 +198,20 @@ describe('InboundWebhooksService default reader roles', () => {
     it('uses the configured defaults once they are stored', async () => {
       storedDefaults = [LEADS];
 
-      await service.create(dto(), 'admin-1');
+      await service.create(dto(), admin);
 
       expect(createdRoleIds()).toEqual([LEADS]);
     });
 
     it('uses exactly the roles it names, so a default can be left out', async () => {
-      await service.create(dto({ allowedRoleIds: [MEMBER] }), 'admin-1');
+      await service.create(dto({ allowedRoleIds: [MEMBER] }), admin);
 
       expect(createdRoleIds()).toEqual([MEMBER]);
     });
 
     it('lets a default role be named even though its server is not the project’s', async () => {
       await expect(
-        service.create(dto({ allowedRoleIds: [EXECUTIVE, MEMBER] }), 'admin-1'),
+        service.create(dto({ allowedRoleIds: [EXECUTIVE, MEMBER] }), admin),
       ).resolves.toBeDefined();
 
       expect(createdRoleIds()).toEqual([EXECUTIVE, MEMBER]);
@@ -217,7 +219,7 @@ describe('InboundWebhooksService default reader roles', () => {
 
     it('still rejects any other role from a server the project cannot access', async () => {
       await expect(
-        service.create(dto({ allowedRoleIds: [LEADS] }), 'admin-1'),
+        service.create(dto({ allowedRoleIds: [LEADS] }), admin),
       ).rejects.toThrow(BadRequestException);
       expect(repository.create).not.toHaveBeenCalled();
     });
@@ -225,7 +227,7 @@ describe('InboundWebhooksService default reader roles', () => {
     it('skips a default role that no longer exists', async () => {
       storedDefaults = ['799999999999999999', LEADS];
 
-      await service.create(dto(), 'admin-1');
+      await service.create(dto(), admin);
 
       expect(createdRoleIds()).toEqual([LEADS]);
     });
@@ -233,7 +235,7 @@ describe('InboundWebhooksService default reader roles', () => {
     it('is a 400 when there are no defaults and no roles are named', async () => {
       build(null);
 
-      await expect(service.create(dto(), 'admin-1')).rejects.toThrow(
+      await expect(service.create(dto(), admin)).rejects.toThrow(
         /at least one reader role/i,
       );
       expect(repository.create).not.toHaveBeenCalled();
@@ -242,14 +244,14 @@ describe('InboundWebhooksService default reader roles', () => {
     it('is a 400 when every default role is gone', async () => {
       storedDefaults = ['799999999999999999'];
 
-      await expect(service.create(dto(), 'admin-1')).rejects.toThrow(
+      await expect(service.create(dto(), admin)).rejects.toThrow(
         /at least one reader role/i,
       );
     });
 
     it('treats an explicit empty list as an error, not as "use the defaults"', async () => {
       await expect(
-        service.create(dto({ allowedRoleIds: [] }), 'admin-1'),
+        service.create(dto({ allowedRoleIds: [] }), admin),
       ).rejects.toThrow(BadRequestException);
       expect(repository.create).not.toHaveBeenCalled();
     });
@@ -260,7 +262,7 @@ describe('InboundWebhooksService default reader roles', () => {
         fields: [{ key: 'title', type: 'string', required: true }],
       };
 
-      await service.create(dto({ schema: flat }), 'admin-1');
+      await service.create(dto({ schema: flat }), admin);
 
       expect(repository.create).toHaveBeenCalledWith(
         expect.objectContaining({ schema: flat }),
@@ -272,15 +274,38 @@ describe('InboundWebhooksService default reader roles', () => {
       const both = { ...SCHEMA, fields: SCHEMA.steps[0].fields };
 
       await expect(
-        service.create(dto({ schema: both }), 'admin-1'),
+        service.create(dto({ schema: both }), admin),
       ).rejects.toThrow(BadRequestException);
       expect(repository.create).not.toHaveBeenCalled();
     });
 
     it('returns the roles the webhook ended up with', async () => {
-      const result = await service.create(dto(), 'admin-1');
+      const result = await service.create(dto(), admin);
 
       expect(result.allowedRoleIds).toEqual([EXECUTIVE]);
+    });
+  });
+
+  describe('preparing a webhook for a new project', () => {
+    it('checks allowed roles against the supplied serverIds without querying project servers', async () => {
+      await expect(
+        service.prepare(dto({ allowedRoleIds: [MEMBER] }), admin, {
+          kind: 'new',
+          serverIds: [PROJECT_SERVER],
+        }),
+      ).resolves.toMatchObject({ allowedRoleIds: [MEMBER] });
+      expect(repository.findProjectServerIds).not.toHaveBeenCalled();
+      expect(repository.findBySlug).not.toHaveBeenCalled();
+    });
+
+    it('rejects a role outside the supplied serverIds', async () => {
+      await expect(
+        service.prepare(dto({ allowedRoleIds: [MEMBER] }), admin, {
+          kind: 'new',
+          serverIds: ['srv-other'],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(repository.findProjectServerIds).not.toHaveBeenCalled();
     });
   });
 

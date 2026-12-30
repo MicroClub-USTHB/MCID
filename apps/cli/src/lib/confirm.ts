@@ -22,7 +22,7 @@ export async function confirmDestructive(options: ConfirmDestructiveOptions): Pr
   }
 
   const action = options.action ?? 'permanently delete';
-  process.stdout.write(
+  process.stderr.write(
     `${colors.yellow('!')} This action cannot be undone. This will ${action} ${resourceType} "${colors.bold(resourceName)}".\n`,
   );
 

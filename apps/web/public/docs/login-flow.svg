@@ -17,7 +17,7 @@
 <line x1="340" y1="146" x2="110" y2="146" stroke="#54588B" stroke-width="1.5" marker-end="url(#a)"/>
 <text x="225.0" y="136" text-anchor="middle" font-size="16" fill="#1E1B4B">2  Redirect to MCID</text>
 <line x1="110" y1="202" x2="580" y2="202" stroke="#54588B" stroke-width="1.5" marker-end="url(#a)"/>
-<text x="345.0" y="192" text-anchor="middle" font-size="16" fill="#1E1B4B">3  GET /auth/sso/authorize, with the mcid_sso cookie if any</text>
+<text x="345.0" y="192" text-anchor="middle" font-size="16" fill="#1E1B4B">3  GET /auth/sso/authorize, with the SSO cookie if any</text>
 <line x1="580" y1="258" x2="800" y2="258" stroke="#54588B" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#a)"/>
 <text x="690.0" y="248" text-anchor="middle" font-size="16" fill="#1E1B4B">4  Discord OAuth (no cookie)</text>
 <line x1="580" y1="314" x2="110" y2="314" stroke="#54588B" stroke-width="1.5" marker-end="url(#a)"/>

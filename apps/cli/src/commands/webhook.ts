@@ -1,25 +1,28 @@
 import { readFile, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
 import { Command } from 'commander';
 import { configPath, loadConfig, resolveProfileName } from '../config.js';
 import { defaultKeyProvider, decrypt, webhookSecretContext } from '../crypto-store.js';
 import { CliError, ExitCode, exitWithError } from '../errors.js';
 import { unwrapArray } from '../lib/api-normalize.js';
-import { ApiClient } from '../lib/client.js';
+import { getClient } from '../lib/client.js';
+import { positiveInt } from '../lib/help.js';
 import { signBody } from '../lib/signature.js';
 import {
   formatAge,
+  listOutputFormat,
   printJson,
   printKeyValue,
+  printQuiet,
   printSuccess,
   printTable,
   toCsv,
+  writeExportFile,
+  isFileDescriptorPath,
 } from '../lib/output.js';
 import { resolveWebhook } from '../lib/resolver.js';
 import { parseSince } from '../lib/time.js';
 import { buildExamplePayload, validatePayload, type FormSchema } from '@mcid/form-schema';
 import { colors } from '../lib/tui.js';
-import { resolveSession } from '../session.js';
 import {
   defaultWebhookDeps,
   webhookCreate,
@@ -105,6 +108,7 @@ export function registerWebhookCommand(program: Command): void {
     .command('list')
     .alias('ls')
     .description('List webhooks')
+    .option('-o, --output <format>', 'output format (table|json|csv)', 'table')
     .option('--project <projectId>', 'filter by project id')
     .option('--profile <name>', 'profile to use')
     .option('--json', 'emit machine-readable JSON')
@@ -350,7 +354,10 @@ export function registerWebhookCommand(program: Command): void {
     cmd
       .option('--since <date>', 'Filter submissions since (ISO timestamp or 30m, 24h, 7d)')
       .option('--until <date>', 'Filter submissions until (ISO timestamp or 30m, 24h, 7d)')
-      .option('--limit <n>', 'Maximum submissions to return (default 30)', '30')
+      .option('--limit <n>', 'Rows per page, 1-200 (default 30)', '30')
+      .option('--page <n>', 'Page number (default 1)')
+      .option('--all', 'Show every submission')
+      .option('-q, --quiet', 'Only print submission IDs')
       .option('--columns <cols>', 'Comma-separated columns to display')
       .option('--profile <name>', 'Profile to use')
       .option('--json', 'Output as JSON')
@@ -361,6 +368,9 @@ export function registerWebhookCommand(program: Command): void {
       since?: string;
       until?: string;
       limit: string;
+      page?: string;
+      all?: boolean;
+      quiet?: boolean;
       columns?: string;
       profile?: string;
       json?: boolean;
@@ -368,32 +378,49 @@ export function registerWebhookCommand(program: Command): void {
     },
   ): Promise<void> => {
     try {
+      const outFormat = listOutputFormat(options);
+      // The API pages with limit (at most 200) and offset, so page there, not on one fetched page
+      const limit = positiveInt(options.limit, 30, '--limit', 200);
+      const page = positiveInt(options.page, 1, '--page');
       const client = await getClient(options.profile);
       const resolved = await resolveWebhook(client, webhookArg);
 
-      const params = new URLSearchParams({ limit: options.limit });
-      if (options.since) params.set('dateFrom', parseSince(options.since, '--since'));
-      if (options.until) params.set('dateTo', parseSince(options.until, '--until'));
+      const fetchPage = async (pageLimit: number, offset: number) => {
+        const params = new URLSearchParams({ limit: String(pageLimit), offset: String(offset) });
+        if (options.since) params.set('dateFrom', parseSince(options.since, '--since'));
+        if (options.until) params.set('dateTo', parseSince(options.until, '--until'));
+        const raw = await client.get(
+          `/inbound-webhooks/${resolved.id}/submissions?${params.toString()}`,
+        );
+        return unwrapArray<Record<string, unknown>>(raw, ['submissions', 'data']);
+      };
 
-      const raw = await client.get(
-        `/inbound-webhooks/${resolved.id}/submissions?${params.toString()}`,
-      );
-      const flattened = unwrapArray<Record<string, unknown>>(raw, ['submissions', 'data']).map(
-        flattenSubmission,
-      );
-
-      const outFormat = options.json ? 'json' : options.output || 'table';
-      if (outFormat === 'json') {
-        printJson(flattened);
+      const submissions: Record<string, unknown>[] = [];
+      if (options.all) {
+        for (let offset = 0; ; offset += 200) {
+          const batch = await fetchPage(200, offset);
+          submissions.push(...batch);
+          if (batch.length < 200) break;
+        }
+      } else {
+        submissions.push(...(await fetchPage(limit, (page - 1) * limit)));
+      }
+      if (outFormat === 'quiet') {
+        printQuiet(submissions.map((row) => String(row.id)));
         return;
       }
+      if (outFormat === 'json') {
+        printJson(submissions);
+        return;
+      }
+      const rows = submissions.map(flattenSubmission);
       if (outFormat === 'csv') {
         const cols = options.columns ? options.columns.split(',') : undefined;
-        process.stdout.write(toCsv(flattened, cols));
+        process.stdout.write(toCsv(rows, cols));
         return;
       }
 
-      if (flattened.length === 0) {
+      if (rows.length === 0) {
         process.stdout.write(colors.dim('No submissions found.\n'));
         return;
       }
@@ -421,7 +448,7 @@ export function registerWebhookCommand(program: Command): void {
 
       printTable({
         columns: cols,
-        data: flattened,
+        data: rows,
       });
     } catch (err) {
       exitWithError('webhook submissions', err);
@@ -487,10 +514,15 @@ export function registerWebhookCommand(program: Command): void {
         },
       ) => {
         try {
+          const format = options.output || 'csv';
+          if (format !== 'csv' && format !== 'json') {
+            throw new CliError('--output must be csv or json', ExitCode.Usage);
+          }
           const client = await getClient(options.profile);
           const resolved = await resolveWebhook(client, webhookArg);
           const pageSize = 200;
           const rows: Record<string, unknown>[] = [];
+          let reachedSafetyLimit = false;
           for (let offset = 0; offset < pageSize * 100; offset += pageSize) {
             const raw = await client.get(
               `/inbound-webhooks/${resolved.id}/submissions?limit=${pageSize}&offset=${offset}`,
@@ -504,24 +536,26 @@ export function registerWebhookCommand(program: Command): void {
             if (page.length < pageSize || (total !== undefined && rows.length >= total)) {
               break;
             }
+            if (offset + pageSize >= pageSize * 100) reachedSafetyLimit = true;
+          }
+          if (reachedSafetyLimit) {
+            throw new CliError(
+              'Export would be incomplete: the 20,000 submission safety limit was reached',
+              ExitCode.Rejected,
+            );
           }
 
           const flattened = rows.map(flattenSubmission);
-          const format = options.output || 'csv';
           const content = format === 'json' ? JSON.stringify(flattened, null, 2) : toCsv(flattened);
           const target =
             options.file ||
             `submissions-${resolved.slug}-${new Date().toISOString().slice(0, 10)}.${format}`;
 
-          if (options.file && !options.force && existsSync(options.file)) {
-            throw new CliError(
-              `File "${options.file}" already exists\n  hint: pass --force to overwrite`,
-              ExitCode.Rejected,
-            );
-          }
           // Submissions can hold personal information: owner-only mode.
-          await writeFile(target, content, { encoding: 'utf8', mode: 0o600 });
-          printSuccess(`Exported ${flattened.length} submission(s) to ${target}`);
+          await writeExportFile(target, content, options.force);
+          if (!(await isFileDescriptorPath(target))) {
+            printSuccess(`Exported ${flattened.length} submission(s) to ${target}`);
+          }
         } catch (err) {
           exitWithError('webhook submissions export', err);
         }
@@ -701,13 +735,6 @@ async function resolveWebhookId(
 ): Promise<string> {
   const client = await getClient(profileFlag);
   return (await resolveWebhook(client, idOrSlug)).id;
-}
-
-async function getClient(profileFlag?: string): Promise<ApiClient> {
-  const config = await loadConfig(configPath());
-  const profileName = resolveProfileName(config, profileFlag);
-  const session = await resolveSession(config, profileName, defaultKeyProvider());
-  return new ApiClient(session);
 }
 
 async function getStoredSigningSecret(

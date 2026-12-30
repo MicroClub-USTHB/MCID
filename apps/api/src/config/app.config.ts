@@ -31,8 +31,14 @@ export default registerAs('app', () => ({
   // 64 hex chars; encrypts inbound-webhook signing secrets at rest
   inboundWebhookEncryptionKey: process.env.INBOUND_WEBHOOK_ENCRYPTION_KEY || '',
   maxWebhooksPerProject: Number(process.env.MAX_WEBHOOKS_PER_PROJECT) || 10,
+  // 32 random bytes, base64; seals the token signing keys' private halves
+  signingMasterKey: process.env.SIGNING_MASTER_KEY || '',
+  signingKeyRotateDays: Number(process.env.SIGNING_KEY_ROTATE_DAYS) || 7,
+  signingKeyPublishAheadHours:
+    Number(process.env.SIGNING_KEY_PUBLISH_AHEAD_HOURS) || 24,
+  signingKeyKeepAfterHours:
+    Number(process.env.SIGNING_KEY_KEEP_AFTER_HOURS) || 24,
   // SSO — global browser session shared across projects
-  ssoCookieName: process.env.SSO_COOKIE_NAME || 'mcid_sso',
-  ssoCookieDomain: process.env.SSO_COOKIE_DOMAIN || undefined,
+  legacySsoCookieDomain: process.env.LEGACY_SSO_COOKIE_DOMAIN || undefined,
   ssoTtlSec: Number(process.env.SSO_TTL_SEC) || 30 * 24 * 60 * 60, // 30 days
 }));

@@ -1,60 +1,75 @@
 import {
+  buildLegacySsoClearCookieOptions,
   buildSsoClearCookieOptions,
   buildSsoCookieOptions,
+  getSsoCookieName,
 } from './sso-cookie.util';
 
 describe('sso-cookie.util', () => {
+  describe('getSsoCookieName', () => {
+    it('uses the __Host- cookie name in production', () => {
+      expect(getSsoCookieName(true)).toBe('__Host-mcid_sso');
+    });
+  });
+
   describe('buildSsoCookieOptions', () => {
-    it('locks down the cookie in production (httpOnly + secure + lax + maxAge)', () => {
+    it('locks down the production cookie and preserves its max age', () => {
       const options = buildSsoCookieOptions({
-        name: 'mcid_sso',
         ttlSec: 60,
         isProduction: true,
-        domain: '.microclub.dz',
       });
 
       expect(options).toEqual({
         httpOnly: true,
         sameSite: 'lax',
         secure: true,
-        domain: '.microclub.dz',
         path: '/',
         maxAge: 60_000,
       });
+      expect(options).not.toHaveProperty('domain');
     });
 
-    it('keeps secure=false in development so the cookie ships over http://localhost', () => {
+    it('uses the non-production settings without a Domain attribute', () => {
       const options = buildSsoCookieOptions({
-        name: 'mcid_sso',
         ttlSec: 30,
         isProduction: false,
       });
 
       expect(options.secure).toBe(false);
-      expect(options.domain).toBeUndefined();
-    });
-
-    it('multiplies ttlSec by 1000 for maxAge (cookie API expects ms)', () => {
-      const options = buildSsoCookieOptions({
-        name: 'mcid_sso',
-        ttlSec: 2_592_000,
-        isProduction: true,
-      });
-      expect(options.maxAge).toBe(2_592_000_000);
+      expect(options.path).toBe('/');
+      expect(options).not.toHaveProperty('domain');
+      expect(getSsoCookieName(false)).toBe('mcid_sso');
     });
   });
 
   describe('buildSsoClearCookieOptions', () => {
-    it('mirrors the cookie domain/path so the browser actually clears it', () => {
-      expect(buildSsoClearCookieOptions({ domain: '.microclub.dz' })).toEqual({
-        domain: '.microclub.dz',
+    it('keeps the __Host- cookie clearing attributes valid in production', () => {
+      const options = buildSsoClearCookieOptions({ isProduction: true });
+
+      expect(options).toEqual({ secure: true, path: '/' });
+      expect(options).not.toHaveProperty('domain');
+    });
+
+    it('does not set Secure while clearing a development cookie', () => {
+      expect(buildSsoClearCookieOptions({ isProduction: false })).toEqual({
+        secure: false,
         path: '/',
       });
     });
+  });
 
-    it('omits the domain when one was not configured', () => {
-      expect(buildSsoClearCookieOptions({})).toEqual({
-        domain: undefined,
+  describe('buildLegacySsoClearCookieOptions', () => {
+    it('builds host-only clear options', () => {
+      const options = buildLegacySsoClearCookieOptions();
+
+      expect(options).toEqual({ secure: true, path: '/' });
+      expect(options).not.toHaveProperty('domain');
+    });
+
+    it('builds clear options for the configured legacy domain', () => {
+      expect(buildLegacySsoClearCookieOptions('.microclub.dz')).toEqual({
+        domain: '.microclub.dz',
+        secure: true,
         path: '/',
       });
     });

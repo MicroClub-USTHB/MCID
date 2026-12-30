@@ -18,7 +18,7 @@ import {
 import { alias } from 'drizzle-orm/pg-core';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { DRIZZLE } from '../../database/database.module';
-import { DrizzleDB } from '../../database/database.constants';
+import { DrizzleDB, DrizzleTx } from '../../database/database.constants';
 import * as schema from '../../database/entities';
 import {
   inboundWebhookDrafts,
@@ -536,6 +536,7 @@ export class InboundWebhooksRepository {
     origin?: string | null;
     userAgent?: string | null;
     fileIds: string[];
+    onInsert?: (tx: DrizzleTx) => Promise<void>;
   }) {
     return this.db.transaction(async (tx) => {
       // Claim the draft first. The conditional update is what makes a second
@@ -594,6 +595,12 @@ export class InboundWebhooksRepository {
           lastSubmissionAt: row.receivedAt,
         })
         .where(eq(inboundWebhooks.id, data.webhookId));
+
+      // Run after inserting so a failure (e.g. a 409 from an identity-link
+      // race) rolls back the submission, draft claim, file claims, and count.
+      if (data.onInsert) {
+        await data.onInsert(tx);
+      }
 
       return row;
     });

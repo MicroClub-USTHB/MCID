@@ -30,6 +30,7 @@ for its interactive terminal UI widgets.
 - `audit`: Query and stream (`--follow`) admin action audit logs.
 - `stats`: Member growth trends (with ASCII sparklines), role distribution, and cross-server overlap.
 - `settings`: View effective system configuration, patch editable knobs, and reset to defaults.
+- `keys`: List token signing keys and withdraw one (root only).
 - `dev`: Developer testing utilities: test project SSO flows end to end (`dev sso`), validate/refresh tokens, and test permissions.
 - `doctor`: Run diagnostic checks on Node runtime, config permissions, keychain access, API connectivity, and active session.
 - `completion`: Generate shell auto-completion for bash, zsh, and fish.
@@ -37,10 +38,11 @@ for its interactive terminal UI widgets.
 
 ## Conventions
 
-- Singular nouns: `project`, `server`, `member`, `role`, `access`, `webhook`, `sync`, `audit`, `stats`, `settings`, `dev`.
+- Singular nouns: `project`, `server`, `member`, `role`, `access`, `webhook`, `sync`, `audit`, `stats`, `settings`, `keys`, `dev`.
 - Standard verbs: `list` (alias `ls`), `get`, `create`, `update`, `delete` (alias `rm`).
 - Every command supports `--json`, `-q, --quiet`, and `-o, --output table|json|csv`.
 - Non-interactive safety: Destructive actions require confirmation or `--yes`. In non-TTY environments without `--yes`, commands exit with code 64 (Usage).
+- Missing resource/name arguments prompt on a TTY (picker for resources, text for names); on a non-TTY they fail with a usage error naming the flag before any request. Secrets, tokens, local file paths, shell names and permission/grant lists stay explicitly required; `--profile` on state-changing commands is never guessed.
 - Resolvers: Names, slugs, or IDs are accepted. Discord members accept `@username` or snowflake ID. `--server` defaults to main guild.
 - CI authentication: Supports `MCID_TOKEN` and `MCID_API_URL` environment variables.
 - Exit codes are part of the contract: `0` completed (even when the answer is negative), `1` precheck failed, `2` rejected/aborted, `3` auth, `4` not found, `5` unexpected, `6` a `--wait` timed out, `64` usage.

@@ -49,7 +49,7 @@ case "${1:-}" in
   --clean)
     echo "==> Cleaning up..."
     docker compose -f "$COMPOSE_FILE" down -v
-    rm -rf "$WORKSPACE/reports" "$WORKSPACE/openapi.json" "$WORKSPACE/cassette.yaml"
+    rm -rf "$WORKSPACE/reports" "$WORKSPACE/openapi.json" "$WORKSPACE/cassette.yaml" "$WORKSPACE/.schemathesis" "$WORKSPACE/schema-coverage.html"
     echo "    Done."
     exit 0
     ;;
@@ -62,19 +62,22 @@ fi
 
 mkdir -p "$REPORT_DIR"
 
-# ─── 1. Start database + API ─────────────────────────────────────────────────
+# ─── 1. Start database + push DB schema ─────────────────────────────────────
+# The schema goes in before the API starts: the image has no migrations
+# folder, so the API does not migrate on boot and crashes on an empty database.
 echo ""
-echo "==> [1/4] Starting database and API..."
-# Stop the dev stack first to avoid port 3000 conflict.
-docker compose -f docker-compose.yml down 2>/dev/null || true
-docker compose -f "$COMPOSE_FILE" up -d --build --remove-orphans database api
-
-# ─── 2. Push DB schema (runs inside fuzznet, no host port needed) ───────────
-echo ""
-echo "==> [2/4] Pushing database schema..."
+echo "==> [1/4] Starting database and pushing schema..."
+docker compose -f "$COMPOSE_FILE" up -d --remove-orphans database
 docker compose -f "$COMPOSE_FILE" build migrate
 docker compose -f "$COMPOSE_FILE" --profile fuzz run --rm migrate
 echo "    Schema ready."
+
+# ─── 2. Start API ────────────────────────────────────────────────────────────
+echo ""
+echo "==> [2/4] Starting API..."
+# No host port is published: the fuzzer reaches the API over fuzznet, so the
+# dev stack keeps running beside it.
+docker compose -f "$COMPOSE_FILE" up -d --build api
 
 # ─── 3. Wait for API healthcheck ─────────────────────────────────────────────
 echo ""
@@ -107,6 +110,7 @@ echo ""
 #   response_headers_conformance — required response headers present
 #   use_after_free — stateful: resource deleted then accessed again
 
+EXIT_CODE=0
 docker compose -f "$COMPOSE_FILE" --profile fuzz run --rm fuzzer \
   run \
   http://api:3000/api/docs-json \
@@ -120,28 +124,7 @@ docker compose -f "$COMPOSE_FILE" --profile fuzz run --rm fuzzer \
   --request-timeout=10 \
   --force-color \
   ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} \
-  2>&1 | tee "$REPORT_DIR/schemathesis-${MODE}-$(date +%Y%m%d-%H%M%S).log"
-
-EXIT_CODE=${PIPESTATUS[0]}
-
-# ─── Filter Results ───────────────────────────────────────────────────────────
-# Find the latest junit report
-LATEST_JUNIT=$(ls -t "$REPORT_DIR"/junit-*.xml 2>/dev/null | head -1)
-
-if [[ -n "$LATEST_JUNIT" && -f "$LATEST_JUNIT" ]]; then
-  echo ""
-  echo "──────────────────────────────────────────────────────────"
-  echo "  Filtering results to ignore Node.js transport rejections..."
-  echo "──────────────────────────────────────────────────────────"
-  echo ""
-  
-  # Run the filter script
-  ./scripts/fuzz-filter.py "$LATEST_JUNIT"
-  FILTER_EXIT=$?
-  
-  # Override exit code with filter result
-  EXIT_CODE=$FILTER_EXIT
-fi
+  2>&1 | tee "$REPORT_DIR/schemathesis-${MODE}-$(date +%Y%m%d-%H%M%S).log" || EXIT_CODE=$?
 
 # ─── Summary ──────────────────────────────────────────────────────────────────
 echo ""

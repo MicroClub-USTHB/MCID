@@ -1,7 +1,18 @@
+import { configPath, loadConfig, resolveProfileName } from '../config.js';
+import { defaultKeyProvider } from '../crypto-store.js';
 import { CliError, ExitCode } from '../errors.js';
+import { resolveSession } from '../session.js';
 import type { Session } from '../session.js';
 import { mapApiError } from './error-mapping.js';
 import { colors } from './tui.js';
+
+/** Builds an authenticated client from the active (or named) profile. */
+export async function getClient(profile?: string): Promise<ApiClient> {
+  const config = await loadConfig(configPath());
+  const name = resolveProfileName(config, profile);
+  const session = await resolveSession(config, name, defaultKeyProvider());
+  return new ApiClient(session);
+}
 
 export interface RequestOptions {
   headers?: Record<string, string> | undefined;
@@ -61,6 +72,8 @@ export class ApiClient {
       }
     }
 
+    // Query strings may contain credentials or personal data; do not log them.
+    const debugPath = path.split(/[?#]/, 1)[0] ?? '';
     const start = Date.now();
     let res: Response;
 
@@ -76,12 +89,13 @@ export class ApiClient {
       }
       res = await fetch(url, init);
     } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
+      // Runtime errors may include the request URL, headers, or credentials.
+      const timedOut = err instanceof Error && err.name === 'TimeoutError';
       if (this.debug) {
-        process.stderr.write(`${colors.dim(`[debug] ${method} ${path} -> FAILED (${reason})`)}\n`);
+        process.stderr.write(`${colors.dim(`[debug] ${method} ${debugPath} -> FAILED`)}\n`);
       }
       throw new CliError(
-        `Could not reach MCID at ${this.baseUrl} (${reason})\n  hint: check your internet connection or run \`mcid-cli doctor\``,
+        `Could not reach MCID at ${this.baseUrl}${timedOut ? ' (request timed out)' : ''}\n  hint: check your internet connection or run \`mcid-cli doctor\``,
         ExitCode.Unexpected,
       );
     }
@@ -89,7 +103,7 @@ export class ApiClient {
     const duration = Date.now() - start;
     if (this.debug) {
       process.stderr.write(
-        `${colors.dim(`[debug] ${method} ${path} -> ${res.status} ${res.statusText} (${duration}ms)`)}\n`,
+        `${colors.dim(`[debug] ${method} ${debugPath} -> ${res.status} (${duration}ms)`)}\n`,
       );
     }
 
@@ -110,6 +124,7 @@ export class ApiClient {
       throw new CliError(
         `MCID is rate-limiting this client${seconds !== undefined ? `; retry after ${seconds}s` : ''}\n  hint: wait for the window to pass, or reduce how often the command runs`,
         ExitCode.Rejected,
+        res.status,
       );
     }
 

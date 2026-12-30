@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanupCliTest, json, runCli } from '../test-support/cli-harness.js';
 import { baseRoutes, MAIN_SERVER_ID, mainServer, PROJECT_ID } from '../test-support/fixtures.js';
@@ -32,26 +35,30 @@ describe('settings reset', () => {
 
 describe('audit export filters', () => {
   it('forwards the same filters as audit list', async () => {
-    const result = await runCli(
-      [
-        'audit',
-        'export',
-        '--action',
-        'access',
-        '--since',
-        '2026-10-01',
-        '--file',
-        '/dev/null',
-        '--force',
-      ],
-      { routes: baseRoutes({ 'GET /admin/audit/logs/export': () => json([{ id: '1' }]) }) },
-    );
+    const dir = await mkdtemp(join(tmpdir(), 'mcid-audit-export-'));
+    try {
+      const result = await runCli(
+        [
+          'audit',
+          'export',
+          '--action',
+          'access',
+          '--since',
+          '2026-10-01',
+          '--file',
+          join(dir, 'audit.csv'),
+        ],
+        { routes: baseRoutes({ 'GET /admin/audit/logs/export': () => json([{ id: '1' }]) }) },
+      );
 
-    expect(result.exitCode).toBe(0);
-    const get = result.requests.find((r) => r.path === '/admin/audit/logs/export');
-    expect(get?.query['actionType']).toBe('access');
-    expect(get?.query['dateFrom']).toBe('2026-10-01');
-    expect(get?.query['limit']).toBeUndefined();
+      expect(result.exitCode).toBe(0);
+      const get = result.requests.find((r) => r.path === '/admin/audit/logs/export');
+      expect(get?.query['actionType']).toBe('access');
+      expect(get?.query['dateFrom']).toBe('2026-10-01');
+      expect(get?.query['limit']).toBeUndefined();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('rejects an unknown category before any request', async () => {
@@ -92,6 +99,31 @@ describe('audit list filters', () => {
     expect(result.exitCode).toBe(0);
     const get = result.requests.find((r) => r.path === '/admin/audit/logs');
     expect(get?.query['actionType']).toBe('permission');
+  });
+
+  it('applies the --resource filter to raw records in --json output', async () => {
+    const result = await runCli(
+      ['audit', 'list', '--resource', 'member', '--limit', '2', '--json'],
+      {
+        routes: baseRoutes({
+          'GET /admin/audit/logs': () =>
+            json({
+              logs: [
+                { id: '1', entityType: 'member' },
+                { id: '2', entityType: 'role' },
+                { id: '3', entityType: 'MEMBER' },
+                { id: '4', entityType: 'member' },
+              ],
+            }),
+        }),
+      },
+    );
+
+    expect(result.exitCode).toBe(0);
+    const output = JSON.parse(result.stdout) as { id: string }[];
+    expect(output.map((row) => row.id)).toEqual(['1', '3']);
+    expect(result.requests.filter((r) => r.path === '/admin/audit/logs')).toHaveLength(1);
+    expect(result.stderr.match(/--page 2/g)).toHaveLength(1);
   });
 
   it('rejects an --action that is not an action category', async () => {
@@ -245,5 +277,29 @@ describe('status', () => {
     // Server name resolved from GET /servers, real lastSyncAt (not "never").
     expect(result.stdout).toContain('Micro Club');
     expect(result.stdout).not.toContain('never');
+  });
+});
+
+describe('discord-webhook list output formats', () => {
+  it('outputs a selected page as CSV', async () => {
+    const result = await runCli(
+      ['discord-webhook', 'list', '--project', 'Portal', '-o', 'csv', '--limit', '1'],
+      {
+        routes: baseRoutes({
+          'GET /admin/projects/:projectId/webhooks': () =>
+            json({
+              webhooks: [
+                { id: '1', name: 'first' },
+                { id: '2', name: 'second' },
+              ],
+              total: 2,
+            }),
+        }),
+      },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('id,name');
+    expect(result.stdout).toContain('1,first');
+    expect(result.stdout).not.toContain('second');
   });
 });

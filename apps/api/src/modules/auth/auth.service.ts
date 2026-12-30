@@ -1,6 +1,7 @@
 import {
   Injectable,
   Logger,
+  HttpStatus,
   UnauthorizedException,
   BadRequestException,
   Inject,
@@ -305,7 +306,8 @@ export class AuthService {
 
   /**
    * SSO-aware authorize: the caller already has a valid global SSO session
-   * (`mcid_sso` cookie → memberId), so we skip the Discord OAuth bounce and
+   * (SSO cookie: `mcid_sso` in development, `__Host-mcid_sso` in production),
+   * so we skip the Discord OAuth bounce and
    * jump straight to the project-access checks + callback-code issuance.
    *
    * Reuses the same validations as `authorize()` for the project/redirect/
@@ -660,16 +662,31 @@ export class AuthService {
     );
 
     if (!session) {
-      throw new UnauthorizedException('Invalid session');
+      throw new UnauthorizedException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        error: 'Unauthorized',
+        code: 'SESSION_INVALID',
+        message: 'Invalid session',
+      });
     }
 
     if (new Date() > session.expiresAt) {
       await this.sessionRepository.deleteByToken(token, projectId);
-      throw new UnauthorizedException('Session expired');
+      throw new UnauthorizedException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        error: 'Unauthorized',
+        code: 'SESSION_EXPIRED',
+        message: 'Session expired',
+      });
     }
 
     if (!session.member) {
-      throw new UnauthorizedException('Invalid session');
+      throw new UnauthorizedException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        error: 'Unauthorized',
+        code: 'SESSION_INVALID',
+        message: 'Invalid session',
+      });
     }
 
     const roles = session.serverId

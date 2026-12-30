@@ -29,12 +29,12 @@ const row = {
 describe('InboundWebhookProjectController', () => {
   let app: INestApplication;
   const service = {
-    createForProject: jest
+    create: jest
       .fn()
       .mockResolvedValue({ id: 'iw_01', slug: 'h', secret: 'whsec_x' }),
     listForProject: jest.fn().mockResolvedValue({ rows: [row], total: 1 }),
-    updateForProject: jest.fn().mockResolvedValue(row),
-    rotateSecretForProject: jest.fn().mockResolvedValue('whsec_new'),
+    update: jest.fn().mockResolvedValue(row),
+    rotateSecret: jest.fn().mockResolvedValue('whsec_new'),
     getSubmissionForProject: jest.fn().mockResolvedValue({ id: 's1' }),
     listSubmissionsForProject: jest
       .fn()
@@ -123,7 +123,10 @@ describe('InboundWebhookProjectController', () => {
       .set('x-api-key', 'k')
       .send(payload)
       .expect(201, { id: 'iw_01', slug: 'h', secret: 'whsec_x' });
-    expect(service.createForProject).toHaveBeenCalledWith('proj-1', payload);
+    expect(service.create).toHaveBeenCalledWith(payload, {
+      kind: 'project',
+      projectId: 'proj-1',
+    });
   });
 
   it('requires the manage_inbound_webhooks scope and a serverId', async () => {
@@ -157,9 +160,11 @@ describe('InboundWebhookProjectController', () => {
       .set('x-api-key', 'k')
       .send({ name: 'Renamed' })
       .expect(200);
-    expect(service.updateForProject).toHaveBeenCalledWith('proj-1', 'iw_01', {
-      name: 'Renamed',
-    });
+    expect(service.update).toHaveBeenCalledWith(
+      'iw_01',
+      { name: 'Renamed' },
+      { kind: 'project', projectId: 'proj-1' },
+    );
   });
 
   it('rotates the secret for the key project with a serverId', async () => {
@@ -169,10 +174,10 @@ describe('InboundWebhookProjectController', () => {
       )
       .set('x-api-key', 'k')
       .expect(200, { secret: 'whsec_new' });
-    expect(service.rotateSecretForProject).toHaveBeenCalledWith(
-      'proj-1',
-      'iw_01',
-    );
+    expect(service.rotateSecret).toHaveBeenCalledWith('iw_01', {
+      kind: 'project',
+      projectId: 'proj-1',
+    });
   });
 
   it('answers 400 on update and rotate-secret without a serverId', async () => {
