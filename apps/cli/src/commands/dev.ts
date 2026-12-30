@@ -16,6 +16,7 @@ import {
   isNotPrivate,
   chmodHint,
 } from '../lib/output.js';
+import { envLinePattern } from '../lib/env-file.js';
 import { resolveMember, resolveProject, resolveServer } from '../lib/resolver.js';
 import { startCallbackListener } from '../login-flow.js';
 import { promptConfirm } from '../lib/prompts.js';
@@ -575,7 +576,7 @@ async function mergeEnvFile(
     { name: 'MCID_REDIRECT_URI', value: 'http://localhost:3000/callback', overwrite: false },
   ];
   for (const { name, value, overwrite } of variables) {
-    const line = new RegExp(`^([ \\t]*(?:export[ \\t]+)?)${name}[ \\t]*=.*$`, 'gm');
+    const line = envLinePattern(name);
     if (content.search(line) === -1) {
       missing.push(`${name}=${value}\n`);
     } else if (overwrite) {

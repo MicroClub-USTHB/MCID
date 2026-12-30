@@ -29,6 +29,7 @@ import {
   toCsv,
   writeFileAtomically,
 } from '../lib/output.js';
+import { envLinePattern } from '../lib/env-file.js';
 import {
   addFullListOptions,
   addListPaging,
@@ -126,7 +127,7 @@ async function inspectEnvDestination(path: string, force: boolean): Promise<EnvD
       throw new CliError('Environment file changed during validation', ExitCode.Rejected);
     }
     const content = await handle.readFile('utf8');
-    const hasApiKey = /^\s*MCID_API_KEY\s*=/m.test(content);
+    const hasApiKey = content.search(envLinePattern('MCID_API_KEY')) !== -1;
     const notPrivate = isNotPrivate(opened.mode);
     if (!force && notPrivate) {
       const and = hasApiKey ? ' and already contains MCID_API_KEY' : '';
@@ -492,10 +493,13 @@ export function registerProjectCommand(program: Command): void {
 
           if (options.envOut && envDestination) {
             const existing = envDestination.content;
-            const hasApiKey = /^\s*MCID_API_KEY\s*=/m.test(existing);
+            const hasApiKey = existing.search(envLinePattern('MCID_API_KEY')) !== -1;
             const newContent = hasApiKey
               ? `${existing
-                  .replace(/^\s*MCID_API_KEY\s*=.*$/m, () => `MCID_API_KEY=${res.apiKey}`)
+                  .replace(
+                    envLinePattern('MCID_API_KEY'),
+                    (_, prefix: string) => `${prefix}MCID_API_KEY=${res.apiKey}`,
+                  )
                   .trimEnd()}\n`
               : existing
                 ? `${existing.trimEnd()}\n\n${envBlock}\n`

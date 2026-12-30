@@ -315,6 +315,29 @@ describe('project create', () => {
     },
   );
 
+  it('replaces an exported MCID_API_KEY line in place, only with --force', async () => {
+    const tmp = await mkdtemp(join(tmpdir(), 'mcid-export-line-'));
+    const target = join(tmp, '.env');
+    await writeFile(target, 'A=1\n\nexport MCID_API_KEY=old\n', { mode: 0o600 });
+    const args = ['project', 'create', '--name', 'Portal', '--env-out', target];
+
+    const refused = await runCli(args);
+    expect(refused.stderr).toContain('already contains MCID_API_KEY');
+    expect(refused.requests.some((r) => r.method === 'POST')).toBe(false);
+
+    const result = await runCli([...args, '--force'], {
+      routes: baseRoutes({
+        'POST /admin/projects': () =>
+          json({ apiKey: 'mcid_live_onceonlykey123', project: projectRecord }, 201),
+      }),
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(await readFile(target, 'utf8')).toBe(
+      'A=1\n\nexport MCID_API_KEY=mcid_live_onceonlykey123\n',
+    );
+  });
+
   it.skipIf(process.platform === 'win32')(
     'rejects an insecure env file before creating a project',
     async () => {
